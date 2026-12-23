@@ -1,0 +1,36 @@
+export {
+  InvalidSongDataError,
+  isConstraintError,
+  isQuotaExceededError,
+  KarascopeStorageError,
+  mapStorageError,
+  PreferencesStorageError,
+  SongAlreadyExistsError,
+  SongNotFoundError,
+  StorageCorruptionError,
+  StorageQuotaError,
+  StorageUnavailableError,
+} from './errors';
+export type { StorageErrorCode } from './errors';
+export {
+  DATABASE_NAME,
+  DATABASE_VERSION,
+  deleteKarascopeDatabase,
+  openSongStorage,
+  SONG_FILES_STORE,
+  SONGS_STORE,
+} from './songStorage';
+export type { SongStorage, SongStorageOptions } from './songStorage';
+export {
+  DEFAULT_PREFERENCES,
+  DEVICE_ID_STORAGE_KEY,
+  getOrCreateDeviceId,
+  loadPreferences,
+  PREFERENCES_KEY_PREFIX,
+  preferencesKey,
+  resetPreferences,
+  sanitizePreferences,
+  savePreferences,
+  updatePreferences,
+} from './preferences';
+export type { OctaveShift, Preferences, PreferencesOptions } from './preferences';
