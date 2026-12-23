@@ -1,0 +1,272 @@
+{
+  "schemaVersion": 1,
+  "id": "demo-au-clair-de-la-lune",
+  "title": "Au clair de la lune",
+  "artist": "Traditionnel",
+  "duration": 45,
+  "credits": "Mélodie traditionnelle française « Au clair de la lune » (domaine public). Mélodie guide et accompagnement synthétisés par Karascope ; aucun enregistrement ni interprétation sous droit d'auteur.",
+  "lyrics": [
+    {
+      "start": 2.5,
+      "end": 7.5,
+      "text": "Au clair de la lune,"
+    },
+    {
+      "start": 7.5,
+      "end": 12.5,
+      "text": "Mon ami Pierrot,"
+    },
+    {
+      "start": 12.5,
+      "end": 17.5,
+      "text": "Prête-moi ta plume,"
+    },
+    {
+      "start": 17.5,
+      "end": 22.5,
+      "text": "Pour écrire un mot."
+    },
+    {
+      "start": 22.5,
+      "end": 27.5,
+      "text": "Ma chandelle est morte,"
+    },
+    {
+      "start": 27.5,
+      "end": 32.5,
+      "text": "Je n'ai plus de feu."
+    },
+    {
+      "start": 32.5,
+      "end": 37.5,
+      "text": "Ouvre-moi ta porte,"
+    },
+    {
+      "start": 37.5,
+      "end": 42.5,
+      "text": "Pour l'amour de Dieu."
+    }
+  ],
+  "notes": [
+    {
+      "start": 2.5,
+      "end": 3.125,
+      "midi": 60
+    },
+    {
+      "start": 3.125,
+      "end": 3.75,
+      "midi": 60
+    },
+    {
+      "start": 3.75,
+      "end": 4.375,
+      "midi": 60
+    },
+    {
+      "start": 4.375,
+      "end": 5,
+      "midi": 62
+    },
+    {
+      "start": 5,
+      "end": 6.25,
+      "midi": 64
+    },
+    {
+      "start": 6.25,
+      "end": 7.5,
+      "midi": 62
+    },
+    {
+      "start": 7.5,
+      "end": 8.125,
+      "midi": 60
+    },
+    {
+      "start": 8.125,
+      "end": 8.75,
+      "midi": 64
+    },
+    {
+      "start": 8.75,
+      "end": 9.375,
+      "midi": 62
+    },
+    {
+      "start": 9.375,
+      "end": 10,
+      "midi": 62
+    },
+    {
+      "start": 10,
+      "end": 12.5,
+      "midi": 60
+    },
+    {
+      "start": 12.5,
+      "end": 13.125,
+      "midi": 60
+    },
+    {
+      "start": 13.125,
+      "end": 13.75,
+      "midi": 60
+    },
+    {
+      "start": 13.75,
+      "end": 14.375,
+      "midi": 60
+    },
+    {
+      "start": 14.375,
+      "end": 15,
+      "midi": 62
+    },
+    {
+      "start": 15,
+      "end": 16.25,
+      "midi": 64
+    },
+    {
+      "start": 16.25,
+      "end": 17.5,
+      "midi": 62
+    },
+    {
+      "start": 17.5,
+      "end": 18.125,
+      "midi": 60
+    },
+    {
+      "start": 18.125,
+      "end": 18.75,
+      "midi": 64
+    },
+    {
+      "start": 18.75,
+      "end": 19.375,
+      "midi": 62
+    },
+    {
+      "start": 19.375,
+      "end": 20,
+      "midi": 62
+    },
+    {
+      "start": 20,
+      "end": 22.5,
+      "midi": 60
+    },
+    {
+      "start": 22.5,
+      "end": 23.125,
+      "midi": 62
+    },
+    {
+      "start": 23.125,
+      "end": 23.75,
+      "midi": 62
+    },
+    {
+      "start": 23.75,
+      "end": 24.375,
+      "midi": 62
+    },
+    {
+      "start": 24.375,
+      "end": 25,
+      "midi": 62
+    },
+    {
+      "start": 25,
+      "end": 26.25,
+      "midi": 57
+    },
+    {
+      "start": 26.25,
+      "end": 27.5,
+      "midi": 57
+    },
+    {
+      "start": 27.5,
+      "end": 28.125,
+      "midi": 62
+    },
+    {
+      "start": 28.125,
+      "end": 28.75,
+      "midi": 60
+    },
+    {
+      "start": 28.75,
+      "end": 29.375,
+      "midi": 59
+    },
+    {
+      "start": 29.375,
+      "end": 30,
+      "midi": 57
+    },
+    {
+      "start": 30,
+      "end": 32.5,
+      "midi": 55
+    },
+    {
+      "start": 32.5,
+      "end": 33.125,
+      "midi": 60
+    },
+    {
+      "start": 33.125,
+      "end": 33.75,
+      "midi": 60
+    },
+    {
+      "start": 33.75,
+      "end": 34.375,
+      "midi": 60
+    },
+    {
+      "start": 34.375,
+      "end": 35,
+      "midi": 62
+    },
+    {
+      "start": 35,
+      "end": 36.25,
+      "midi": 64
+    },
+    {
+      "start": 36.25,
+      "end": 37.5,
+      "midi": 62
+    },
+    {
+      "start": 37.5,
+      "end": 38.125,
+      "midi": 60
+    },
+    {
+      "start": 38.125,
+      "end": 38.75,
+      "midi": 64
+    },
+    {
+      "start": 38.75,
+      "end": 39.375,
+      "midi": 62
+    },
+    {
+      "start": 39.375,
+      "end": 40,
+      "midi": 62
+    },
+    {
+      "start": 40,
+      "end": 42.5,
+      "midi": 60
+    }
+  ]
+}

@@ -1,0 +1,44 @@
+{
+  "schemaVersion": 1,
+  "songId": "demo-au-clair-de-la-lune",
+  "title": "Au clair de la lune",
+  "artist": "Traditionnel",
+  "credits": "Mélodie traditionnelle française « Au clair de la lune » (domaine public). Mélodie guide et accompagnement synthétisés par Karascope ; aucun enregistrement ni interprétation sous droit d'auteur.",
+  "source": "scripts/generate-demo.mjs",
+  "duration": 45,
+  "audio": {
+    "sampleRate": 48000,
+    "bitsPerSample": 16,
+    "channels": 1,
+    "format": "PCM"
+  },
+  "timing": {
+    "bpm": 96,
+    "beatsPerBar": 4,
+    "introBars": 1,
+    "songBars": 16,
+    "outroBars": 1
+  },
+  "files": [
+    {
+      "path": "au-clair-de-la-lune.wav",
+      "bytes": 4320044,
+      "sha256": "9f4870719d6e96d092f1a2236d1d73aaf1a1a638236c095fab57ab367988bb34"
+    },
+    {
+      "path": "au-clair-de-la-lune.lrc",
+      "bytes": 301,
+      "sha256": "e28cff69ce53ba87ed7efa037d1b956f9eda0a4858fce714159bd089f9a6aeab"
+    },
+    {
+      "path": "au-clair-de-la-lune.chart.json",
+      "bytes": 4228,
+      "sha256": "d10ffb5c6a43b791741aeff091503bb88af31df2727c6dc7bf1c2ca15d02676b"
+    },
+    {
+      "path": "CREDITS.md",
+      "bytes": 698,
+      "sha256": "b7a95649e664f7da06682566db0fc0a92f06d401a543d97822e5fcebfe2b8124"
+    }
+  ]
+}
