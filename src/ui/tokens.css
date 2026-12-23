@@ -1,0 +1,96 @@
+:root {
+  color-scheme: dark;
+
+  /* Typographie */
+  --font-sans:
+    'Inter', 'Segoe UI', system-ui, -apple-system, BlinkMacSystemFont, 'Helvetica Neue', Arial,
+    sans-serif;
+  --font-mono: 'JetBrains Mono', 'SFMono-Regular', Consolas, 'Liberation Mono', monospace;
+  --text-xs: 0.78rem;
+  --text-sm: 0.875rem;
+  --text-base: 1rem;
+  --text-lg: 1.125rem;
+  --text-xl: 1.3rem;
+  --text-2xl: 1.7rem;
+  --text-3xl: clamp(2.15rem, 5vw, 3.5rem);
+  --leading-tight: 1.15;
+  --leading-base: 1.6;
+
+  /* Couleurs — fond sombre, contrastes élevés */
+  --color-bg: #080d1a;
+  --color-bg-elevated: #0d1426;
+  --color-surface: #121b31;
+  --color-surface-raised: #1a2642;
+  --color-surface-hover: #223158;
+  --color-border: #2b3a60;
+  --color-border-strong: #465b90;
+  --color-text: #f3f6ff;
+  --color-text-muted: #b9c4e2;
+  --color-text-subtle: #98a7ca;
+
+  --color-primary: #8ea6ff;
+  --color-primary-strong: #6f8dff;
+  --color-primary-hover: #a8bbff;
+  --color-primary-contrast: #07102a;
+  --color-primary-soft: rgba(142, 166, 255, 0.14);
+
+  --color-accent: #ffc266;
+  --color-accent-contrast: #2a1700;
+  --color-accent-soft: rgba(255, 194, 102, 0.14);
+
+  --color-success: #63e6a6;
+  --color-success-soft: rgba(99, 230, 166, 0.14);
+  --color-warning: #ffd166;
+  --color-warning-soft: rgba(255, 209, 102, 0.14);
+  --color-danger: #ff9292;
+  --color-danger-strong: #ff7b7b;
+  --color-danger-soft: rgba(255, 146, 146, 0.14);
+  --color-info: #7dd3fc;
+  --color-info-soft: rgba(125, 211, 252, 0.14);
+
+  --color-focus: #ffd166;
+  --color-overlay: rgba(3, 6, 15, 0.76);
+
+  /* Espacements */
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-5: 1.25rem;
+  --space-6: 1.5rem;
+  --space-8: 2rem;
+  --space-10: 2.5rem;
+  --space-12: 3rem;
+  --space-16: 4rem;
+
+  /* Rayons */
+  --radius-xs: 6px;
+  --radius-sm: 10px;
+  --radius-md: 14px;
+  --radius-lg: 20px;
+  --radius-xl: 28px;
+  --radius-full: 999px;
+
+  /* Durées et courbes */
+  --duration-fast: 120ms;
+  --duration-base: 200ms;
+  --duration-slow: 360ms;
+  --easing-standard: cubic-bezier(0.2, 0, 0, 1);
+
+  /* Ombres */
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.35);
+  --shadow-md: 0 12px 32px rgba(2, 6, 18, 0.45);
+  --shadow-lg: 0 28px 70px rgba(2, 6, 18, 0.65);
+
+  /* Mise en page */
+  --content-max: 1120px;
+  --header-height: 68px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --duration-fast: 0.01ms;
+    --duration-base: 0.01ms;
+    --duration-slow: 0.01ms;
+  }
+}

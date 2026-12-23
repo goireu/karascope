@@ -1,0 +1,17 @@
+# Dépendances et sorties de build
+node_modules/
+dist/
+coverage/
+*.tsbuildinfo
+.vite/
+
+# Fichiers locaux et secrets
+.env
+.env.*
+*.local
+.DS_Store
+Thumbs.db
+
+# Rapports d'outils
+playwright-report/
+test-results/

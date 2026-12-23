@@ -1,0 +1,174 @@
+import { render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { App } from './App';
+
+beforeEach(() => {
+  window.history.pushState({}, '', '/');
+});
+
+afterEach(() => {
+  window.history.pushState({}, '', '/');
+});
+
+describe('App — fumée et routes', () => {
+  it('rend le composant racine avec la page d’accueil', () => {
+    render(<App />);
+    expect(screen.getByRole('heading', { level: 1, name: /Chantez juste/ })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Voyez votre voix.');
+    expect(document.title).toBe('Accueil — Karascope');
+    expect(screen.getByRole('navigation', { name: 'Navigation principale' })).toBeInTheDocument();
+    expect(screen.getByRole('main')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Aller au contenu principal' })).toHaveAttribute(
+      'href',
+      '#contenu',
+    );
+    expect(screen.getByRole('link', { name: 'Accueil' })).toHaveAttribute('aria-current', 'page');
+  });
+
+  it.each([
+    {
+      path: '/',
+      heading: /Chantez juste/,
+      title: 'Accueil — Karascope',
+    },
+    {
+      path: '/session',
+      heading: 'Session de chant',
+      title: 'Session de chant — Karascope',
+    },
+    {
+      path: '/reglages',
+      heading: 'Réglages',
+      title: 'Réglages — Karascope',
+    },
+    {
+      path: '/session/',
+      heading: 'Session de chant',
+      title: 'Session de chant — Karascope',
+    },
+    {
+      path: '/adresse-inconnue',
+      heading: 'Page introuvable',
+      title: 'Page introuvable — Karascope',
+    },
+  ])('ouvre directement $path avec un titre unique', ({ path, heading, title }) => {
+    window.history.pushState({}, '', path);
+    render(<App />);
+    expect(screen.getByRole('heading', { level: 1, name: heading })).toBeInTheDocument();
+    expect(document.title).toBe(title);
+  });
+
+  it('donne un titre de document différent à chaque écran', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    const titles = new Set<string>([document.title]);
+
+    await user.click(screen.getByRole('link', { name: 'Session' }));
+    expect(screen.getByRole('heading', { level: 1, name: 'Session de chant' })).toBeInTheDocument();
+    titles.add(document.title);
+
+    await user.click(screen.getByRole('link', { name: 'Réglages' }));
+    expect(screen.getByRole('heading', { level: 1, name: 'Réglages' })).toBeInTheDocument();
+    titles.add(document.title);
+
+    expect(titles.size).toBe(3);
+    expect(titles).toEqual(
+      new Set(['Accueil — Karascope', 'Session de chant — Karascope', 'Réglages — Karascope']),
+    );
+  });
+});
+
+describe('App — navigation souris et clavier', () => {
+  it('navigue entre les trois écrans à la souris et met à jour le lien actif', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    const nav = screen.getByRole('navigation', { name: 'Navigation principale' });
+
+    await user.click(within(nav).getByRole('link', { name: 'Session' }));
+    expect(screen.getByRole('heading', { level: 1, name: 'Session de chant' })).toBeInTheDocument();
+    expect(within(nav).getByRole('link', { name: 'Session' })).toHaveAttribute(
+      'aria-current',
+      'page',
+    );
+    expect(within(nav).getByRole('link', { name: 'Accueil' })).not.toHaveAttribute('aria-current');
+
+    await user.click(within(nav).getByRole('link', { name: 'Réglages' }));
+    expect(screen.getByRole('heading', { level: 1, name: 'Réglages' })).toBeInTheDocument();
+    expect(within(nav).getByRole('link', { name: 'Réglages' })).toHaveAttribute(
+      'aria-current',
+      'page',
+    );
+
+    await user.click(within(nav).getByRole('link', { name: 'Accueil' }));
+    expect(screen.getByRole('heading', { level: 1, name: /Chantez juste/ })).toBeInTheDocument();
+    expect(within(nav).getByRole('link', { name: 'Accueil' })).toHaveAttribute(
+      'aria-current',
+      'page',
+    );
+    expect(document.title).toBe('Accueil — Karascope');
+  });
+
+  it('atteint les liens au clavier et active la navigation avec Entrée', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    expect(document.body).toHaveFocus();
+
+    await user.tab();
+    expect(screen.getByRole('link', { name: 'Aller au contenu principal' })).toHaveFocus();
+    await user.tab();
+    expect(screen.getByRole('link', { name: 'Karascope — Accueil' })).toHaveFocus();
+    await user.tab();
+    expect(screen.getByRole('link', { name: 'Accueil' })).toHaveFocus();
+    await user.tab();
+    const sessionLink = screen.getByRole('link', { name: 'Session' });
+    expect(sessionLink).toHaveFocus();
+
+    await user.keyboard('{Enter}');
+    expect(screen.getByRole('heading', { level: 1, name: 'Session de chant' })).toBeInTheDocument();
+    expect(document.title).toBe('Session de chant — Karascope');
+    // Le focus est replacé sur le contenu principal après la navigation.
+    expect(screen.getByRole('main')).toHaveFocus();
+  });
+
+  it('relie les appels à l’action de l’accueil aux écrans correspondants', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await user.click(screen.getByRole('link', { name: /Ouvrir la session/ }));
+    expect(screen.getByRole('heading', { level: 1, name: 'Session de chant' })).toBeInTheDocument();
+    await user.click(screen.getByRole('link', { name: 'Retour à l’accueil' }));
+    await user.click(screen.getByRole('link', { name: /Préparer les réglages/ }));
+    expect(screen.getByRole('heading', { level: 1, name: 'Réglages' })).toBeInTheDocument();
+    expect(screen.getByLabelText('Périphérique d’entrée')).toBeDisabled();
+  });
+});
+
+describe('App — modale de la démo', () => {
+  it('ouvre la modale, piège le focus, la ferme avec Échap et restaure le focus', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    const trigger = screen.getByRole('button', { name: 'Découvrir la démo' });
+
+    await user.click(trigger);
+    const dialog = screen.getByRole('dialog', { name: 'La démo incluse' });
+    expect(dialog).toBeInTheDocument();
+    expect(
+      within(dialog).getByText(/Mélodie guide et accompagnement entièrement synthétisés/),
+    ).toBeInTheDocument();
+    const closeButton = within(dialog).getByRole('button', { name: 'Fermer la fenêtre' });
+    expect(closeButton).toHaveFocus();
+
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(trigger).toHaveFocus();
+  });
+
+  it('navigue vers la session depuis la modale et referme celle-ci', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await user.click(screen.getByRole('button', { name: 'Découvrir la démo' }));
+    await user.click(screen.getByRole('link', { name: 'Voir l’écran Session' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1, name: 'Session de chant' })).toBeInTheDocument();
+  });
+});
