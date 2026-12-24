@@ -16,7 +16,10 @@
     "lint:fix": "eslint . --fix",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "generate:demo": "node scripts/generate-demo.mjs"
+    "generate:demo": "node scripts/generate-demo.mjs",
+    "generate:e2e-fixture": "node scripts/generate-e2e-fixture.mjs",
+    "test:e2e": "playwright test",
+    "measure:session": "node scripts/measure-session.mjs"
   },
   "engines": {
     "node": ">=22.12"
@@ -29,6 +32,7 @@
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
+    "@playwright/test": "^1.66.1",
     "@testing-library/jest-dom": "^8.0.0",
     "@testing-library/react": "^16.3.3",
     "@testing-library/user-event": "^14.6.15",

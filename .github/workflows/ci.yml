@@ -43,3 +43,9 @@ jobs:
 
       - name: Construire l'application
         run: npm run build
+
+      - name: Installer Chromium pour Playwright
+        run: npx playwright install --with-deps chromium
+
+      - name: Exécuter les tests E2E (micro factice)
+        run: npm run test:e2e
