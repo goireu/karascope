@@ -15,3 +15,12 @@ export {
   validateLrcDuration,
 } from './importFiles';
 export type { ImportedChartFile, ImportedLrcFile } from './importFiles';
+export {
+  applyMidiNotesToChart,
+  MAX_MIDI_BYTES,
+  MidiImportError,
+  parseMidiData,
+  parseMidiFile,
+  selectDefaultMelodyTrack,
+} from './midi';
+export type { MidiImportErrorCode, MidiTrackInfo, ParsedMidiFile } from './midi';

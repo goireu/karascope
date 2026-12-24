@@ -17,6 +17,7 @@ import type { Chart } from '../../song/types';
 import { Button, buttonClassName, Field } from '../../ui';
 import { formatTime } from '../session/format';
 import { FileDropzone } from '../import/FileDropzone';
+import { MidiImportPanel } from '../import/MidiImportPanel';
 
 type ImportStep = 1 | 2 | 3;
 
@@ -348,6 +349,14 @@ export function ImportPage({ decodeAudio, storageFactory }: ImportPageProps = {}
                 hint="Prérempli depuis la partition ou le LRC s’il est renseigné."
               />
             </div>
+
+            <MidiImportPanel
+              chart={chartImported?.chart ?? null}
+              onApplyChart={(nextChart) => {
+                if (!chartImported) return;
+                setChartImported({ ...chartImported, chart: nextChart });
+              }}
+            />
 
             {lrcImported ? (
               <div className="import-lrc-ok">

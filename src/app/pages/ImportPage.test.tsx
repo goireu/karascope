@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
+import { Midi } from '@tonejs/midi';
 import { describe, expect, it, vi } from 'vitest';
 import { validChart } from '../../song/__fixtures__/charts';
 import { deleteKarascopeDatabase, openSongStorage, StorageQuotaError } from '../../storage';
@@ -29,6 +30,25 @@ function renderImport(options: Parameters<typeof ImportPage>[0] = {}) {
       </Routes>
     </MemoryRouter>,
   );
+}
+
+function makeMidiFile(
+  tracks: {
+    name: string;
+    channel?: number;
+    notes: { midi: number; ticks: number; durationTicks: number }[];
+  }[],
+  name = 'melodie.mid',
+): File {
+  const midi = new Midi();
+  midi.header.setTempo(120);
+  for (const spec of tracks) {
+    const track = midi.addTrack();
+    track.name = spec.name;
+    track.channel = spec.channel ?? 0;
+    for (const note of spec.notes) track.addNote(note);
+  }
+  return new File([midi.toArray() as BlobPart], name, { type: 'audio/midi' });
 }
 
 const decodeOk = vi.fn(async () => ({ duration: 12.5 }));
@@ -258,5 +278,111 @@ describe('ImportPage — parcours complet (#38)', () => {
       createSong.mock.calls[0] as unknown as [{ chart: { title: string; artist: string } }]
     )[0];
     expect(draft.chart).toMatchObject({ title: 'Mon titre', artist: 'Moi-même' });
+  });
+
+  it('importe une mélodie MIDI, affiche l’aperçu avec offset puis applique les notes à la partition', async () => {
+    const user = userEvent.setup();
+    const createSong = vi.fn(async () => ({}) as never);
+    const storageFactory = vi.fn(async () => ({ createSong, close: vi.fn() }));
+    renderImport({ decodeAudio: decodeOk, storageFactory });
+    await user.upload(screen.getByLabelText(/Fichier audio/), makeAudio());
+    await screen.findByTestId('import-audio-ok');
+    await user.click(screen.getByTestId('import-next-audio'));
+    await user.upload(
+      screen.getByLabelText(/Partition chart.json/),
+      makeText('chart.json', JSON.stringify({ ...validChart, id: 'midi-1' }), 'application/json'),
+    );
+    await screen.findByTestId('import-chart-ok');
+
+    expect(screen.getByTestId('import-midi-rhythm-note')).toHaveTextContent(
+      /doit suivre le rythme de l’enregistrement audio/,
+    );
+    const midiFile = makeMidiFile([
+      {
+        name: 'Lead voix',
+        notes: [
+          { midi: 60, ticks: 0, durationTicks: 480 },
+          { midi: 62, ticks: 480, durationTicks: 480 },
+        ],
+      },
+    ]);
+    await user.upload(screen.getByLabelText(/Fichier MIDI/), midiFile);
+    const preview = await screen.findByTestId('import-midi-preview');
+    await waitFor(() => expect(preview).toHaveTextContent(/2 note/));
+    expect(preview).toHaveTextContent(/0\.00 s/);
+    expect(preview).toHaveTextContent(/1\.00 s/);
+    expect(screen.getByLabelText(/Piste de mélodie/)).toHaveValue('0');
+
+    const offset = screen.getByLabelText(/Offset MIDI/);
+    await user.clear(offset);
+    await user.type(offset, '0.5');
+    await waitFor(() => expect(preview).toHaveTextContent(/0\.50 s/));
+    expect(preview).toHaveTextContent(/1\.50 s/);
+
+    await user.click(screen.getByTestId('import-midi-apply'));
+    expect(await screen.findByTestId('import-midi-applied')).toHaveTextContent(
+      /2 note\(s\) MIDI appliquée\(s\)/,
+    );
+    await user.click(screen.getByTestId('import-next-files'));
+    expect(screen.getByTestId('summary-notes')).toHaveTextContent('2 note');
+    await user.click(screen.getByTestId('import-save'));
+    await waitFor(() => expect(createSong).toHaveBeenCalled());
+    const draft = (createSong.mock.calls[0] as unknown as [{ chart: { notes: unknown[] } }])[0];
+    expect(draft.chart.notes).toEqual([
+      { start: 0.5, end: 1, midi: 60 },
+      { start: 1, end: 1.5, midi: 62 },
+    ]);
+  });
+
+  it('affiche des erreurs françaises pour un MIDI illisible ou sans piste mélodique', async () => {
+    const user = userEvent.setup();
+    const storageFactory = vi.fn();
+    renderImport({ decodeAudio: decodeOk, storageFactory });
+    await user.upload(screen.getByLabelText(/Fichier audio/), makeAudio());
+    await screen.findByTestId('import-audio-ok');
+    await user.click(screen.getByTestId('import-next-audio'));
+
+    await user.upload(
+      screen.getByLabelText(/Fichier MIDI/),
+      makeText('faux.mid', 'ceci nest pas un midi'),
+    );
+    expect(await screen.findByRole('alert')).toHaveTextContent(/corrompu ou illisible/);
+
+    await user.upload(
+      screen.getByLabelText(/Fichier MIDI/),
+      makeMidiFile([
+        {
+          name: 'Batterie',
+          channel: 9,
+          notes: [{ midi: 36, ticks: 0, durationTicks: 240 }],
+        },
+      ]),
+    );
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      /Aucune piste mélodique non percussive/,
+    );
+    expect(storageFactory).not.toHaveBeenCalled();
+  });
+
+  it('refuse d’appliquer le MIDI sans partition chargée', async () => {
+    const user = userEvent.setup();
+    renderImport({ decodeAudio: decodeOk, storageFactory: vi.fn() });
+    await user.upload(screen.getByLabelText(/Fichier audio/), makeAudio());
+    await screen.findByTestId('import-audio-ok');
+    await user.click(screen.getByTestId('import-next-audio'));
+    await user.upload(
+      screen.getByLabelText(/Fichier MIDI/),
+      makeMidiFile([
+        {
+          name: 'Lead',
+          notes: [{ midi: 60, ticks: 0, durationTicks: 480 }],
+        },
+      ]),
+    );
+    await screen.findByTestId('import-midi-preview');
+    await user.click(screen.getByTestId('import-midi-apply'));
+    expect(await screen.findByTestId('import-midi-error')).toHaveTextContent(
+      /Chargez d’abord une partition chart\.json valide/,
+    );
   });
 });
