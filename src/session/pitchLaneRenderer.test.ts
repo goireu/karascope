@@ -437,3 +437,27 @@ describe('couloir — courbe d’origine et trace de voix', () => {
     expect(calls.some((call) => call.method === 'closePath')).toBe(true);
   });
 });
+
+describe('couloir — marqueurs de boucle A-B (#63)', () => {
+  it('dessine A et B avec lettres, formes et traits distincts non colorés', () => {
+    const { ctx, calls, assertAllFinite } = createMockContext();
+    renderPitchLane(ctx, makeData({ loopA: 2, loopB: 5, loopActive: true }));
+    assertAllFinite();
+    const labels = calls
+      .filter((call) => call.method === 'fillText')
+      .map((call) => String(call.args[0]));
+    expect(labels).toContain('A');
+    expect(labels).toContain('B');
+    expect(calls.some((call) => call.method === 'setLineDash' && call.lineDash?.[0] === 5)).toBe(
+      true,
+    );
+    expect(calls.some((call) => call.method === 'setLineDash' && call.lineDash?.length === 0)).toBe(
+      true,
+    );
+    // B est marqué par un carré (fillRect), A par un triangle (fill).
+    expect(
+      calls.some((call) => call.method === 'fillRect' && call.args[2] === 8 && call.args[3] === 8),
+    ).toBe(true);
+    expect(calls.filter((call) => call.method === 'fill').length).toBeGreaterThanOrEqual(1);
+  });
+});

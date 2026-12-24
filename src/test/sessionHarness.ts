@@ -67,11 +67,18 @@ export class UiFakeTransport implements SessionTransportLike {
   position = 0;
   duration = 45;
   playCalls: Array<number | undefined> = [];
+  playFadeCalls: Array<number | undefined> = [];
   pauseCalls = 0;
   seekCalls: number[] = [];
+  seekFadeCalls: Array<number | undefined> = [];
   disposeCalls = 0;
   unlockCalls = 0;
   loadFailure: Error | null = null;
+  transposeSemitones = 0;
+  transposeCalls: number[] = [];
+  transposeFailure: Error | null = null;
+  transposeSupported = true;
+  transposeProcessingMs = 12;
   private listeners = new Set<(event: { type: string; snapshot?: TransportSnapshot }) => void>();
 
   async unlock(): Promise<boolean> {
@@ -88,8 +95,9 @@ export class UiFakeTransport implements SessionTransportLike {
     this.position = 0;
   }
 
-  async play(offset?: number): Promise<void> {
+  async play(offset?: number, options?: { fadeMs?: number }): Promise<void> {
     this.playCalls.push(offset);
+    this.playFadeCalls.push(options?.fadeMs);
     if (offset !== undefined) this.position = offset;
     this.state = 'playing';
     this.emit('statechange');
@@ -101,8 +109,9 @@ export class UiFakeTransport implements SessionTransportLike {
     this.emit('statechange');
   }
 
-  seek(seconds: number): void {
+  seek(seconds: number, options?: { fadeMs?: number }): void {
     this.seekCalls.push(seconds);
+    this.seekFadeCalls.push(options?.fadeMs);
     this.position = Math.min(this.duration, Math.max(0, seconds));
     if (this.state === 'ended') this.state = 'paused';
     this.emit('statechange');
@@ -127,6 +136,27 @@ export class UiFakeTransport implements SessionTransportLike {
 
   getDuration(): number {
     return this.duration;
+  }
+
+  isTransposeSupported(): boolean {
+    return this.transposeSupported;
+  }
+
+  getTransposeInfo() {
+    return {
+      semitones: this.transposeSemitones,
+      supported: this.transposeSupported,
+      processingMs: this.transposeProcessingMs,
+      addedLatencyMs: 0,
+    };
+  }
+
+  async setTranspose(semitones: number) {
+    this.transposeCalls.push(semitones);
+    if (this.transposeFailure) throw this.transposeFailure;
+    if (!this.transposeSupported) throw new Error('Transposition non prise en charge.');
+    this.transposeSemitones = semitones;
+    return this.getTransposeInfo();
   }
 
   subscribe(listener: (event: { type: string; snapshot?: TransportSnapshot }) => void): () => void {
