@@ -193,3 +193,44 @@ describe('Assistant LRC tap-to-sync — interface et persistance (#62)', () => {
     expect(screen.getByTestId('lrc-assistant-remaining')).toHaveTextContent('1 ligne à horodater');
   });
 });
+
+describe('Assistant LRC tap-to-sync — filtrage des paroles collées', () => {
+  it('filtre le texte collé, retire les lignes emoji et exporte un LRC filtré', async () => {
+    const { user, databaseName } = await openAssistant();
+    await user.type(
+      screen.getByTestId('lrc-assistant-text'),
+      '<i>Bonjour</i> 😀 le monde{enter}🎉✨{enter}L’été &amp; l’hiver',
+    );
+    expect(screen.getByTestId('lrc-assistant-remaining')).toHaveTextContent('2 lignes à horodater');
+    expect(screen.getByTestId('lrc-line-0')).toHaveTextContent('Bonjour le monde');
+    expect(screen.getByTestId('lrc-line-0')).not.toHaveTextContent('😀');
+    expect(screen.getByTestId('lrc-line-1')).toHaveTextContent('L’été & l’hiver');
+
+    const audio = screen.getByTestId('lrc-assistant-audio') as HTMLAudioElement;
+    setAudioTime(audio, 1.25);
+    await user.click(screen.getByTestId('lrc-tap'));
+    setAudioTime(audio, 3.5);
+    await user.click(screen.getByTestId('lrc-tap'));
+    await user.click(screen.getByTestId('lrc-assistant-apply'));
+    expect(screen.getByTestId('import-lrc-ok')).toHaveTextContent(/2 ligne/);
+
+    await user.click(screen.getByTestId('import-next-files'));
+    await user.click(screen.getByTestId('import-save'));
+    await waitFor(() =>
+      expect(screen.getByTestId('location')).toHaveTextContent('/session?song=sync-lrc'),
+    );
+    const storage = await openSongStorage({ databaseName });
+    const stored = await storage.getSong('sync-lrc');
+    const lrcText = stored.lrcText ?? '';
+    expect(lrcText).toContain('[00:01.25] Bonjour le monde');
+    expect(lrcText).toContain('[00:03.50] L’été & l’hiver');
+    expect(lrcText).not.toContain('😀');
+    expect(lrcText).not.toContain('<i>');
+    expect(parseLrc(lrcText).lines.map((line) => line.text)).toEqual([
+      'Bonjour le monde',
+      'L’été & l’hiver',
+    ]);
+    storage.close();
+    await deleteKarascopeDatabase(databaseName);
+  });
+});

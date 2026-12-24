@@ -220,3 +220,69 @@ describe('chargement d’une chanson choisie dans la bibliothèque', () => {
     expect(loaded.source).toBe('files');
   });
 });
+
+describe('filtrage des paroles au chargement de la session', () => {
+  it('préfère les lignes SRT stockées (avec fin) et filtre emojis/balises', async () => {
+    const storedAudio = new Blob(['audio-srt'], { type: 'audio/wav' });
+    const storageFactory = vi.fn(async () => ({
+      getSong: vi.fn(async (id: string) => ({
+        id,
+        chart: {
+          schemaVersion: 1 as const,
+          id,
+          title: 'Chanson SRT',
+          duration: 12.5,
+          notes: [{ start: 0.5, end: 1.5, midi: 60 }],
+        },
+        audio: storedAudio,
+        lrcText: '[00:00.500] Bonjour le monde\n',
+        lyricsLines: [
+          { start: 0.5, end: 2, text: '<i>Bonjour</i> 😀 le monde' },
+          { start: 3, end: 4, text: '🎉' },
+          { start: 4, end: 6, text: 'Encore &amp; une ligne' },
+        ],
+        audioFileName: 'srt.wav',
+        audioMimeType: 'audio/wav',
+        audioSize: storedAudio.size,
+        title: 'Chanson SRT',
+        duration: 12.5,
+        createdAt: '',
+        updatedAt: '',
+      })),
+      close: vi.fn(),
+    }));
+    const loaded = await loadSessionSong({ songId: 'srt-locale', storageFactory });
+    expect(loaded.lyrics).toEqual([
+      { start: 0.5, end: 2, text: 'Bonjour le monde' },
+      { start: 4, end: 6, text: 'Encore & une ligne' },
+    ]);
+  });
+
+  it('filtre aussi les paroles intégrées à la partition quand aucun LRC n’est présent', async () => {
+    const storedAudio = new Blob(['audio-chart'], { type: 'audio/wav' });
+    const storageFactory = vi.fn(async () => ({
+      getSong: vi.fn(async (id: string) => ({
+        id,
+        chart: {
+          ...CHART,
+          id,
+          lyrics: [
+            { start: 1, end: 2, text: '<i>Paroles</i> 😀 de secours' },
+            { start: 3, text: '🎉' },
+          ],
+        },
+        audio: storedAudio,
+        audioFileName: 'chart.wav',
+        audioMimeType: 'audio/wav',
+        audioSize: storedAudio.size,
+        title: CHART.title,
+        duration: 45,
+        createdAt: '',
+        updatedAt: '',
+      })),
+      close: vi.fn(),
+    }));
+    const loaded = await loadSessionSong({ songId: 'chart-secours', storageFactory });
+    expect(loaded.lyrics).toEqual([{ start: 1, end: 2, text: 'Paroles de secours' }]);
+  });
+});

@@ -295,3 +295,45 @@ describe('parseLrc — erreurs localisées', () => {
     expect(() => parseLrc(42 as unknown as string)).toThrow(TypeError);
   });
 });
+
+describe('parseLrc — filtrage des paroles', () => {
+  it('filtre emojis, balises et entités tout en conservant texte et ponctuation', () => {
+    const parsed = parseLrc(
+      [
+        '[00:01.00]<i>Bonjour</i> 😀 le monde &amp; amis !',
+        '[00:02.00]<font color="#fff">L’été</font> {\\an8}à Paris ❤️',
+        '[00:03.00]🎉✨',
+        '[00:04.00]Привет, мир !',
+      ].join('\n'),
+    );
+    expect(parsed.lines).toEqual([
+      { start: 1, text: 'Bonjour le monde & amis !' },
+      { start: 2, text: 'L’été à Paris' },
+      { start: 4, text: 'Привет, мир !' },
+    ]);
+  });
+
+  it('filtre les mots horodatés et retire les mots devenus vides', () => {
+    const parsed = parseLrc(
+      '[00:01.00]<i>Au</i> <00:01.30>😀 <00:01.60>clair &amp; <00:02.00>lune',
+    );
+    expect(parsed.lines).toEqual([
+      {
+        start: 1,
+        text: 'Au clair & lune',
+        words: [
+          { start: 1, text: 'Au' },
+          { start: 1.6, text: 'clair &' },
+          { start: 2, text: 'lune' },
+        ],
+      },
+    ]);
+  });
+
+  it('ignore une ligne horodatée devenue vide après filtrage', () => {
+    expect(parseLrc('[00:01.00]😀\n[00:02.00]Texte utile')).toEqual({
+      metadata: { offsetMs: 0, extra: {} },
+      lines: [{ start: 2, text: 'Texte utile' }],
+    });
+  });
+});

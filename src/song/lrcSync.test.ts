@@ -110,3 +110,35 @@ describe('Assistant LRC tap-to-sync — moteur pur (#62)', () => {
     expect(() => exportSyncLrc(one)).toThrow(/1 ligne sans horodatage/);
   });
 });
+
+describe('Assistant LRC tap-to-sync — filtrage des paroles', () => {
+  it('filtre le texte collé et supprime les lignes uniquement emoji', () => {
+    const lines = parseSyncLines('<i>Bonjour</i> 😀\n🎉✨\nL’été &amp; l’hiver\n{\\an8}Привет');
+    expect(lines).toEqual([
+      { text: 'Bonjour', time: null },
+      { text: 'L’été & l’hiver', time: null },
+      { text: 'Привет', time: null },
+    ]);
+  });
+
+  it('filtre l’export LRC, y compris les métadonnées et les lignes fournies', () => {
+    const lines = [
+      { text: '<i>Premier</i> 😀 vers', time: 1.25 },
+      { text: '🎉', time: 2 },
+      { text: 'Deuxième &amp; vers', time: 3.5 },
+    ];
+    const lrc = exportSyncLrc(lines, { title: 'Titre 🎵', artist: '<b>Artiste</b>' });
+    expect(lrc).toContain('[ti:Titre]');
+    expect(lrc).toContain('[ar:Artiste]');
+    expect(lrc).toContain('[00:01.25] Premier vers');
+    expect(lrc).toContain('[00:03.50] Deuxième & vers');
+    expect(lrc).not.toContain('🎉');
+    expect(parseLrc(lrc).lines.map((line) => line.text)).toEqual([
+      'Premier vers',
+      'Deuxième & vers',
+    ]);
+    expect(() => exportSyncLrc([{ text: '😀🎉', time: 1 }], { title: 'Titre' })).toThrow(
+      /Aucune parole à exporter/,
+    );
+  });
+});

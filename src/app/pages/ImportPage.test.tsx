@@ -4,6 +4,7 @@ import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { Midi } from '@tonejs/midi';
 import { describe, expect, it, vi } from 'vitest';
 import { validChart } from '../../song/__fixtures__/charts';
+import { loadSessionSong } from '../../session/songLoader';
 import { deleteKarascopeDatabase, openSongStorage, StorageQuotaError } from '../../storage';
 import { ImportPage } from './ImportPage';
 
@@ -384,5 +385,128 @@ describe('ImportPage — parcours complet (#38)', () => {
     expect(await screen.findByTestId('import-midi-error')).toHaveTextContent(
       /Chargez d’abord une partition chart\.json valide/,
     );
+  });
+});
+
+describe('ImportPage — paroles SRT et filtrage', () => {
+  it('importe un SRT filtré, l’enregistre avec ses fins de cue et le recharge pour la session', async () => {
+    const user = userEvent.setup();
+    const databaseName = `karascope-import-srt-${Date.now()}`;
+    const storageFactory = vi.fn(() => openSongStorage({ databaseName }));
+    renderImport({ decodeAudio: decodeOk, storageFactory });
+
+    await user.upload(screen.getByLabelText(/Fichier audio/), makeAudio());
+    await screen.findByTestId('import-audio-ok');
+    await user.click(screen.getByTestId('import-next-audio'));
+
+    const parolesInput = screen.getByLabelText(/Paroles LRC/);
+    expect(parolesInput).toHaveAttribute('accept', expect.stringContaining('.srt'));
+    expect(parolesInput).toHaveAttribute('accept', expect.stringContaining('.lrc'));
+
+    await user.upload(
+      screen.getByLabelText(/Partition chart.json/),
+      makeText(
+        'chart.json',
+        JSON.stringify({ ...validChart, id: 'srt-1', title: 'Chanson SRT' }),
+        'application/json',
+      ),
+    );
+    await screen.findByTestId('import-chart-ok');
+
+    const srt = [
+      '\uFEFF1',
+      '00:00:00,500 --> 00:00:02,000 X1:10',
+      '<i>Bonjour</i> 😀 le monde',
+      '',
+      '2',
+      '00:00:04.000 --> 00:00:06.000',
+      'Encore &amp; une ligne ❤️',
+      '',
+    ].join('\r\n');
+    await user.upload(parolesInput, makeText('paroles.srt', srt, 'application/x-subrip'));
+    expect(await screen.findByTestId('import-lrc-ok')).toHaveTextContent(/SRT valide/);
+    expect(screen.getByTestId('import-lrc-ok')).toHaveTextContent(/2 ligne/);
+    expect(screen.getByTestId('import-next-files')).toBeEnabled();
+
+    await user.click(screen.getByTestId('import-next-files'));
+    expect(screen.getByTestId('summary-lrc')).toHaveTextContent(/SRT/);
+    expect(screen.getByTestId('summary-lrc')).toHaveTextContent(/2 ligne/);
+    const preview = screen.getByTestId('import-preview');
+    expect(preview).toHaveTextContent('Bonjour le monde');
+    expect(preview).toHaveTextContent('Encore & une ligne');
+    expect(preview).not.toHaveTextContent('😀');
+    expect(preview).not.toHaveTextContent('❤️');
+
+    await user.click(screen.getByTestId('import-save'));
+    await waitFor(() =>
+      expect(screen.getByTestId('location')).toHaveTextContent('/session?song=srt-1'),
+    );
+
+    const check = await openSongStorage({ databaseName });
+    const songs = await check.listSongs();
+    expect(songs[0]).toMatchObject({ id: 'srt-1', title: 'Chanson SRT', hasLrc: true });
+    const stored = await check.getSong('srt-1');
+    expect(stored.lrcText).toBe('[00:00.500] Bonjour le monde\n[00:04.000] Encore & une ligne\n');
+    expect(stored.lyricsLines).toEqual([
+      { start: 0.5, end: 2, text: 'Bonjour le monde' },
+      { start: 4, end: 6, text: 'Encore & une ligne' },
+    ]);
+    check.close();
+
+    const loaded = await loadSessionSong({
+      songId: 'srt-1',
+      storageFactory: () => openSongStorage({ databaseName }),
+    });
+    expect(loaded.lyrics).toEqual([
+      { start: 0.5, end: 2, text: 'Bonjour le monde' },
+      { start: 4, end: 6, text: 'Encore & une ligne' },
+    ]);
+
+    await deleteKarascopeDatabase(databaseName);
+  });
+
+  it('affiche des erreurs claires pour un SRT vide, invalide, hors durée ou de mauvais type', async () => {
+    const user = userEvent.setup({ applyAccept: false });
+    const storageFactory = vi.fn();
+    renderImport({ decodeAudio: decodeOk, storageFactory });
+    await user.upload(screen.getByLabelText(/Fichier audio/), makeAudio());
+    await screen.findByTestId('import-audio-ok');
+    await user.click(screen.getByTestId('import-next-audio'));
+    await user.upload(
+      screen.getByLabelText(/Partition chart.json/),
+      makeText('chart.json', JSON.stringify(validChart), 'application/json'),
+    );
+    await screen.findByTestId('import-chart-ok');
+    const parolesInput = screen.getByLabelText(/Paroles LRC/);
+
+    await user.upload(parolesInput, makeText('vide.srt', '', 'application/x-subrip'));
+    expect(await screen.findByRole('alert')).toHaveTextContent(/fichier SRT.*est vide/i);
+    expect(screen.getByTestId('import-next-files')).toBeDisabled();
+
+    await user.upload(
+      parolesInput,
+      makeText('casse.srt', '00:00:aa,000 --> 00:00:02,000\nTexte', 'text/plain'),
+    );
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent(/horodatage invalide/));
+    expect(screen.getByTestId('import-next-files')).toBeDisabled();
+
+    await user.upload(
+      parolesInput,
+      makeText('tard.srt', '00:00:20,000 --> 00:00:21,000\nTrop tard', 'text/plain'),
+    );
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent(/au-delà de la durée/));
+    expect(screen.getByTestId('import-next-files')).toBeDisabled();
+
+    await user.upload(parolesInput, makeText('paroles.pdf', 'contenu', 'application/pdf'));
+    await waitFor(() =>
+      expect(screen.getByRole('alert')).toHaveTextContent(/Format de paroles non pris en charge/),
+    );
+    expect(screen.getByTestId('import-next-files')).toBeDisabled();
+    expect(storageFactory).not.toHaveBeenCalled();
+
+    await user.upload(parolesInput, makeText('ok.lrc', '[00:01.00]LRC 😀 filtré\n', 'text/plain'));
+    expect(await screen.findByTestId('import-lrc-ok')).toHaveTextContent(/LRC valide/);
+    expect(screen.getByTestId('import-lrc-ok')).toHaveTextContent(/1 ligne/);
+    expect(screen.getByTestId('import-next-files')).toBeEnabled();
   });
 });

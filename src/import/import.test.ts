@@ -9,9 +9,12 @@ import {
   maxLrcTimeSeconds,
   parseChartFile,
   parseLrcFile,
+  parseLyricsFile,
+  parseSrtFile,
   validateAudioFileBasics,
   validateChartDuration,
   validateLrcDuration,
+  validateSrtDuration,
 } from './index';
 import { parseLrc } from '../song/lrc';
 
@@ -157,5 +160,111 @@ describe('validation chart et LRC (#38)', () => {
     const result = await parseChartFile(textFile(content, 'exemple-chart.json'));
     expect(result.chart.title).toBeTruthy();
     expect(parsed).toHaveProperty('notes');
+  });
+});
+
+describe('import de paroles SRT et filtrage (SRT/LRC)', () => {
+  const SRT = [
+    '1',
+    '00:00:00,500 --> 00:00:02,000 X1:10',
+    '<i>Bonjour</i> 😀 le monde',
+    '',
+    '00:00:04.000 --> 00:00:06.000',
+    'Encore &amp; une ligne ❤️',
+    '',
+  ].join('\r\n');
+
+  it('valide un SRT, convertit en LRC filtré et conserve les fins dans parsed', async () => {
+    const imported = await parseLyricsFile(
+      textFile(`\uFEFF${SRT}`, 'paroles.srt', 'application/x-subrip'),
+      12.5,
+    );
+    expect(imported.format).toBe('srt');
+    expect(imported.parsed.lines).toEqual([
+      { start: 0.5, end: 2, text: 'Bonjour le monde' },
+      { start: 4, end: 6, text: 'Encore & une ligne' },
+    ]);
+    expect(imported.text).toBe('[00:00.500] Bonjour le monde\n[00:04.000] Encore & une ligne\n');
+    expect(parseLrc(imported.text).lines.map((line) => line.text)).toEqual([
+      'Bonjour le monde',
+      'Encore & une ligne',
+    ]);
+    expect(imported.size).toBeGreaterThan(0);
+  });
+
+  it('accepte parseSrtFile et parseLrcFile pour un .srt, et détecte le contenu d’un .txt', async () => {
+    const fromSrt = await parseSrtFile(textFile(SRT, 'paroles.srt', 'text/plain'), 12.5);
+    expect(fromSrt.format).toBe('srt');
+    const fromLrcApi = await parseLrcFile(textFile(SRT, 'paroles.srt', 'text/plain'), 12.5);
+    expect(fromLrcApi.format).toBe('srt');
+    const detectedSrt = await parseLyricsFile(textFile(SRT, 'paroles.txt', 'text/plain'), 12.5);
+    expect(detectedSrt.format).toBe('srt');
+    const detectedLrc = await parseLyricsFile(
+      textFile('[00:01.00]Bonjour 😀\n', 'paroles.txt', 'text/plain'),
+      12.5,
+    );
+    expect(detectedLrc.format).toBe('lrc');
+    expect(detectedLrc.parsed.lines).toEqual([{ start: 1, text: 'Bonjour' }]);
+    const detectedUnknownExtension = await parseLyricsFile(
+      textFile(SRT, 'paroles.lyrics', 'text/plain'),
+      12.5,
+    );
+    expect(detectedUnknownExtension.format).toBe('srt');
+    const genericMime = await parseLyricsFile(
+      new File([SRT], 'paroles.srt', { type: 'application/octet-stream' }),
+      12.5,
+    );
+    expect(genericMime.format).toBe('srt');
+  });
+
+  it('refuse un SRT vide, invalide, hors durée, trop lourd ou de mauvais type', async () => {
+    await expect(parseSrtFile(textFile('', 'vide.srt'), 12.5)).rejects.toMatchObject({
+      code: 'SRT_INVALID',
+      message: expect.stringContaining('est vide'),
+    });
+    await expect(
+      parseSrtFile(textFile('1\n00:00:aa,000 --> 00:00:02,000\nTexte', 'casse.srt'), 12.5),
+    ).rejects.toMatchObject({
+      code: 'SRT_INVALID',
+      message: expect.stringMatching(/Ligne 2.*horodatage invalide/),
+    });
+    await expect(
+      parseSrtFile(textFile('00:00:20,000 --> 00:00:21,000\nTrop tard', 'tard.srt'), 12.5),
+    ).rejects.toMatchObject({
+      code: 'SRT_TOO_LONG',
+      message: expect.stringContaining('au-delà de la durée'),
+    });
+    const huge = new File([new Uint8Array(2 * 1024 * 1024 + 1)], 'enorme.srt', {
+      type: 'text/plain',
+    });
+    await expect(parseLyricsFile(huge, 12.5)).rejects.toMatchObject({ code: 'TEXT_TOO_LARGE' });
+    await expect(
+      parseLyricsFile(new File(['x'], 'paroles.pdf', { type: 'application/pdf' }), 12.5),
+    ).rejects.toMatchObject({ code: 'LYRICS_FORMAT' });
+    await expect(
+      parseLyricsFile(textFile('Bonjour sans structure', 'paroles.txt'), 12.5),
+    ).rejects.toMatchObject({ code: 'LYRICS_FORMAT' });
+  });
+
+  it('conserve le comportement LRC existant (métadonnées, erreurs, mots horodatés)', async () => {
+    const lrc = await parseLrcFile(
+      textFile('[ti:Essai]\n[00:01.00]<i>Bonjour</i> <00:01.50>monde 😀\n', 'essai.lrc'),
+      12.5,
+    );
+    expect(lrc.format).toBe('lrc');
+    expect(lrc.parsed.metadata.title).toBe('Essai');
+    expect(lrc.parsed.lines).toEqual([
+      {
+        start: 1,
+        text: 'Bonjour monde',
+        words: [
+          { start: 1, text: 'Bonjour' },
+          { start: 1.5, text: 'monde' },
+        ],
+      },
+    ]);
+    expect(() => validateSrtDuration(parseLrc('[00:12.60]Trop'), 12.5)).toThrowError(
+      /fichier SRT contient des paroles au-delà/,
+    );
   });
 });
