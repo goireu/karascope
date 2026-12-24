@@ -13,6 +13,7 @@ export const NAV_ITEMS: readonly NavItem[] = [
 const PAGE_TITLES: Record<string, string> = {
   '/': 'Accueil',
   '/session': 'Session de chant',
+  '/import': 'Importer une chanson',
   '/reglages': 'Réglages',
   '/tuner': 'Tuner',
 };
