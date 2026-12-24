@@ -31,6 +31,39 @@ Légende : **Validé auto** = couvert par tests automatisés dans l’environnem
 | Android Chrome (smartphone réel)                   | Vue compacte, tactile, Wake Lock, latence ±400 ms, PWA | À faire                     | À faire                                       | À faire     | À faire          | À faire                                          | À faire (FPS/batterie réels)          | **Non testé**              |
 | Safari iOS 17/18 (iPhone, optionnel)               | Session, reprise après interruption, PWA limitée       | À faire                     | À faire                                       | À faire     | À faire          | À faire                                          | À faire                               | **Non testé**              |
 
+### 2.1 Configurations minimales et recommandées
+
+Les versions ci-dessous sont des **cibles de validation et des planchers techniques retenus pour
+la v1.0**, pas des configurations déjà validées. **Aucune de ces configurations réelles n’a été
+testée dans cet environnement Linux** (seul Chromium headless Playwright a été exécuté) : toutes
+les lignes « Non testé ici » restent à cocher avec preuve avant publication. La version
+« recommandée » désigne la dernière version stable au moment du test ; noter le numéro exact, le
+système et l’appareil dans le compte rendu. Les navigateurs iOS autres que Safari utilisent WebKit
+et restent soumis aux mêmes limites non validées.
+
+| Configuration                                      | Version minimale retenue                                                                                          | Version recommandée                              | Appareil / OS indicatif                                                                      | Statut dans cet environnement                          |
+| -------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- | ------------------------------------------------ | -------------------------------------------------------------------------------------------- | ------------------------------------------------------ |
+| Chrome desktop (Windows/macOS/Linux)               | Chrome **111**                                                                                                    | Dernière stable **≥ 111**                        | PC ou Mac récent, Windows 10+/macOS 12+/Ubuntu 22.04+, micro ou casque filaire               | **Non testé ici**                                      |
+| Edge desktop (Windows/macOS)                       | Edge **111** (même moteur Chromium)                                                                               | Dernière stable **≥ 111**                        | PC ou Mac récent, Windows 10+/macOS 12+                                                      | **Non testé ici**                                      |
+| Firefox desktop (Windows/macOS/Linux)              | Firefox **115 ESR**                                                                                               | Dernière stable **≥ 115**                        | PC ou Mac récent, Windows 10+/macOS 12+/Ubuntu 22.04+                                        | **Non testé ici**                                      |
+| Chromium desktop Linux (Playwright, micro factice) | `161.0.8219.4` headless                                                                                           | — (environnement de test uniquement)             | Conteneur Linux arm64, 1280×900 DPR 2, micro factice                                         | **Validé automatiquement** (pas une cible utilisateur) |
+| Android Chrome (smartphone/tablette)               | Chrome **111** sur Android **10+**                                                                                | Dernière stable **≥ 111** sur Android **13/14+** | Appareil récent (≥ 4 Go de RAM conseillés), micro ou casque filaire                          | **Non testé ici**                                      |
+| Safari desktop (macOS)                             | Plancher technique **14.1** (AudioWorklet), non recommandé                                                        | Safari **17/18**                                 | Mac récent sous macOS 13+ (ou version compatible Safari 17/18)                               | **Non testé ici**                                      |
+| Safari iOS (iPhone) — optionnel                    | Plancher technique **iOS 14.5** (AudioWorklet), non recommandé                                                    | Safari **iOS 17/18**                             | iPhone compatible iOS 17/18 (par exemple iPhone 11 ou plus récent), casque filaire conseillé | **Non testé ici**                                      |
+| Chrome / Edge / Firefox sur iOS                    | Même plancher WebKit qu’iOS **14.5**, non recommandé                                                              | iOS **17/18** (dernière stable)                  | iPhone compatible iOS 17/18                                                                  | **Non testé ici**                                      |
+| Safari desktop < **14.1** / Safari iOS < **14.5**  | **Non supporté** : AudioWorklet absent, la session affiche un message français et recommande un navigateur récent | —                                                | —                                                                                            | **Non supporté** (non exécuté)                         |
+
+Précisions :
+
+- **Safari desktop 14.1–16** et **Safari iOS 14.5–16** se situent au-dessus du plancher technique
+  AudioWorklet mais **ne sont ni recommandés ni validés** ; les limites de stockage, de PWA et
+  d’interruption audio y sont plus marquées.
+- Les versions minimales Chrome/Edge **111** et Firefox **115 ESR** sont des planchers de support
+  pour la v1.0 ; elles ne dispensent pas des tests S1–S8 sur les versions stables recommandées.
+- Les capacités réellement disponibles sont détectées à l’exécution (Web Audio, `getUserMedia`,
+  AudioWorklet, canvas 2D, service worker, Wake Lock) ; une version inférieure peut afficher un
+  message français non bloquant, sans être déclarée prise en charge.
+
 ### Vérifications automatiques exécutées
 
 | Commande                     | Résultat attendu                                    | Résultat local du 24 décembre 2026                                          |
