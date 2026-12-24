@@ -1,0 +1,142 @@
+import { describe, expect, it, vi } from 'vitest';
+import type { Chart } from '../song/types';
+import { DEMO_AUDIO_FILE, DEMO_CHART_FILE, DEMO_LRC_FILE, DEMO_SONG_ID } from '../song/demo';
+import { loadDemoSessionSong, readAudioBytes, SessionLoadError } from './songLoader';
+
+const CHART: Chart = {
+  schemaVersion: 1,
+  id: DEMO_SONG_ID,
+  title: 'Au clair de la lune',
+  artist: 'Traditionnel',
+  duration: 45,
+  notes: [{ start: 2.5, end: 3.125, midi: 60 }],
+  lyrics: [{ start: 2.5, text: 'Paroles de secours' }],
+};
+
+const LRC = '[00:02.50]Au clair de la lune,\n[00:07.50]Mon ami Pierrot,\n';
+
+function response(body: { json?: unknown; text?: string; blob?: Blob; status?: number }) {
+  const status = body.status ?? 200;
+  return {
+    ok: status >= 200 && status < 300,
+    status,
+    json: async () => body.json,
+    text: async () => body.text ?? '',
+    blob: async () => body.blob ?? new Blob([]),
+  } as unknown as Response;
+}
+
+function fakeFetch(overrides: { fail?: string } = {}) {
+  const audio = new Blob([new Uint8Array([82, 73, 70, 70])], { type: 'audio/wav' });
+  return vi.fn(async (input: RequestInfo | URL) => {
+    const url = String(input);
+    if (overrides.fail && url.endsWith(overrides.fail)) return response({ status: 404 });
+    if (url.endsWith(DEMO_CHART_FILE)) return response({ json: CHART });
+    if (url.endsWith(DEMO_LRC_FILE)) return response({ text: LRC });
+    if (url.endsWith(DEMO_AUDIO_FILE)) return response({ blob: audio });
+    return response({ status: 404 });
+  }) as unknown as typeof fetch;
+}
+
+function failingStorage() {
+  return vi.fn(async () => ({
+    getSong: vi.fn(async () => {
+      throw new Error('introuvable');
+    }),
+    close: vi.fn(),
+  }));
+}
+
+describe('chargement de la chanson de session', () => {
+  it('utilise les fichiers statiques quand la démo est absente du stockage', async () => {
+    const storageFactory = failingStorage();
+    const fetchImpl = fakeFetch();
+    const loaded = await loadDemoSessionSong({ storageFactory, fetchImpl });
+    expect(storageFactory).toHaveBeenCalledTimes(1);
+    expect(loaded.source).toBe('files');
+    expect(loaded.id).toBe(DEMO_SONG_ID);
+    expect(loaded.title).toBe('Au clair de la lune');
+    expect(loaded.artist).toBe('Traditionnel');
+    expect(loaded.duration).toBe(45);
+    expect(loaded.chart.notes).toHaveLength(1);
+    expect(loaded.lyrics.map((line) => line.text)).toEqual([
+      'Au clair de la lune,',
+      'Mon ami Pierrot,',
+    ]);
+  });
+
+  it('préfère la chanson stockée en IndexedDB quand elle existe', async () => {
+    const storedAudio = new Blob(['audio-stocke'], { type: 'audio/wav' });
+    const close = vi.fn();
+    const storageFactory = vi.fn(async () => ({
+      getSong: vi.fn(async () => ({
+        id: DEMO_SONG_ID,
+        chart: CHART,
+        audio: storedAudio,
+        lrcText: '[00:01.00]Depuis le stockage',
+        audioFileName: DEMO_AUDIO_FILE,
+        audioMimeType: 'audio/wav',
+        audioSize: storedAudio.size,
+        title: CHART.title,
+        duration: 45,
+        createdAt: '',
+        updatedAt: '',
+      })),
+      close,
+    }));
+    const fetchImpl = fakeFetch();
+    const loaded = await loadDemoSessionSong({ storageFactory, fetchImpl });
+    expect(loaded.source).toBe('storage');
+    expect(loaded.audio).toBe(storedAudio);
+    expect(loaded.lyrics[0]?.text).toBe('Depuis le stockage');
+    expect(fetchImpl).not.toHaveBeenCalled();
+    expect(close).toHaveBeenCalled();
+  });
+
+  it('retombe sur les paroles de la partition si le LRC est absent', async () => {
+    const storageFactory = vi.fn(async () => ({
+      getSong: vi.fn(async () => ({
+        id: DEMO_SONG_ID,
+        chart: CHART,
+        audio: new Blob(['x'], { type: 'audio/wav' }),
+        audioFileName: DEMO_AUDIO_FILE,
+        audioMimeType: 'audio/wav',
+        audioSize: 1,
+        title: CHART.title,
+        duration: 45,
+        createdAt: '',
+        updatedAt: '',
+      })),
+      close: vi.fn(),
+    }));
+    const loaded = await loadDemoSessionSong({ storageFactory, fetchImpl: fakeFetch() });
+    expect(loaded.lrcText).toBeUndefined();
+    expect(loaded.lyrics[0]?.text).toBe('Paroles de secours');
+  });
+
+  it('signale un fichier manquant avec un message français', async () => {
+    await expect(
+      loadDemoSessionSong({
+        storageFactory: failingStorage(),
+        fetchImpl: fakeFetch({ fail: DEMO_AUDIO_FILE }),
+      }),
+    ).rejects.toMatchObject({
+      name: 'SessionLoadError',
+      code: 'LOAD_FAILED',
+      message: expect.stringContaining('Impossible de charger la démo (audio)'),
+    });
+    await expect(
+      loadDemoSessionSong({
+        storageFactory: failingStorage(),
+        fetchImpl: vi.fn(async () =>
+          response({ json: { schemaVersion: 1, id: 'x' } }),
+        ) as unknown as typeof fetch,
+      }),
+    ).rejects.toBeInstanceOf(SessionLoadError);
+  });
+
+  it('lit les octets audio d’un Blob', async () => {
+    const bytes = await readAudioBytes(new Blob([new Uint8Array([1, 2, 3])]));
+    expect(Array.from(new Uint8Array(bytes))).toEqual([1, 2, 3]);
+  });
+});

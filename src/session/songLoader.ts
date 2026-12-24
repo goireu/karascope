@@ -1,0 +1,152 @@
+import { DEMO_SONG_ID, createDemoSongDraft, fetchDemoSongDraft, parseLrc } from '../song';
+import type { Chart, LyricsLine } from '../song/types';
+import { assertValidChart } from '../song/validation';
+import { openSongStorage } from '../storage';
+import type { SongStorage } from '../storage/songStorage';
+
+export type SessionSongSource = 'storage' | 'files';
+
+export interface LoadedSessionSong {
+  id: string;
+  title: string;
+  artist?: string;
+  duration: number;
+  chart: Chart;
+  audio: Blob;
+  lrcText?: string;
+  /** Paroles à afficher : LRC analysé si présent, sinon `chart.lyrics`. */
+  lyrics: LyricsLine[];
+  source: SessionSongSource;
+}
+
+export interface SessionLoadDependencies {
+  /** Fabrique de stockage remplaçable dans les tests. */
+  storageFactory?: () => Promise<Pick<SongStorage, 'getSong' | 'close'>>;
+  fetchImpl?: typeof fetch;
+  demoId?: string;
+}
+
+/** Erreur de chargement de la session avec message français prêt à afficher. */
+export class SessionLoadError extends Error {
+  readonly code: 'LOAD_FAILED' | 'INVALID_SONG';
+
+  constructor(
+    code: 'LOAD_FAILED' | 'INVALID_SONG',
+    message: string,
+    options?: { cause?: unknown },
+  ) {
+    super(message, options);
+    this.name = 'SessionLoadError';
+    this.code = code;
+  }
+}
+
+function buildLoadedSong(
+  chart: Chart,
+  audio: Blob,
+  lrcText: string | undefined,
+  source: SessionSongSource,
+): LoadedSessionSong {
+  const validated = assertValidChart(chart);
+  if (!(audio instanceof Blob)) {
+    throw new SessionLoadError('INVALID_SONG', "L'audio de cette chanson est illisible.");
+  }
+  let lyrics: LyricsLine[];
+  try {
+    if (typeof lrcText === 'string' && lrcText.trim().length > 0) {
+      lyrics = parseLrc(lrcText).lines;
+    } else {
+      lyrics = [...(validated.lyrics ?? [])];
+    }
+  } catch (error) {
+    const detail =
+      error instanceof Error && error.message.trim().length > 0 ? ` (${error.message})` : '';
+    throw new SessionLoadError(
+      'INVALID_SONG',
+      `Les paroles de cette chanson sont invalides${detail}.`,
+      { cause: error },
+    );
+  }
+  if (validated.lyrics && validated.lyrics.length > 0 && lyrics.length === 0) {
+    lyrics = [...validated.lyrics];
+  }
+  return {
+    id: validated.id,
+    title: validated.title,
+    artist: validated.artist,
+    duration: validated.duration,
+    chart: validated,
+    audio,
+    lrcText,
+    lyrics,
+    source,
+  };
+}
+
+/**
+ * Charge la chanson de la session : d’abord la démo stockée en IndexedDB,
+ * sinon les fichiers statiques générés. Aucun service tiers n’est contacté.
+ */
+export async function loadDemoSessionSong(
+  dependencies: SessionLoadDependencies = {},
+): Promise<LoadedSessionSong> {
+  const demoId = dependencies.demoId ?? DEMO_SONG_ID;
+  const storageFactory =
+    dependencies.storageFactory ??
+    (() => openSongStorage() as Promise<Pick<SongStorage, 'getSong' | 'close'>>);
+
+  let storage: Pick<SongStorage, 'getSong' | 'close'> | null = null;
+  try {
+    storage = await storageFactory();
+    const stored = await storage.getSong(demoId);
+    const loaded = buildLoadedSong(stored.chart, stored.audio, stored.lrcText, 'storage');
+    return { ...loaded, id: stored.id };
+  } catch {
+    // Absence en base, IndexedDB indisponible ou enregistrement corrompu :
+    // on retombe sur les fichiers statiques de la démo.
+  } finally {
+    try {
+      storage?.close();
+    } catch {
+      // Fermeture idempotente.
+    }
+  }
+
+  try {
+    const draft = await fetchDemoSongDraft(dependencies.fetchImpl);
+    const loaded = buildLoadedSong(draft.chart, draft.audio, draft.lrcText, 'files');
+    return loaded;
+  } catch (error) {
+    if (error instanceof SessionLoadError) throw error;
+    if (error instanceof Error && error.message.trim().length > 0) {
+      throw new SessionLoadError('LOAD_FAILED', error.message, { cause: error });
+    }
+    throw new SessionLoadError(
+      'LOAD_FAILED',
+      'Impossible de charger la chanson de démonstration. Vérifiez les fichiers puis réessayez.',
+      { cause: error },
+    );
+  }
+}
+
+/** Lit le Blob audio en ArrayBuffer pour le décodage par le transport. */
+export async function readAudioBytes(audio: Blob): Promise<ArrayBuffer> {
+  try {
+    if (typeof audio.arrayBuffer === 'function') {
+      return await audio.arrayBuffer();
+    }
+  } catch {
+    // Repli FileReader ci-dessous.
+  }
+  return new Promise<ArrayBuffer>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error("Le fichier audio n'a pas pu être lu."));
+    reader.onload = () => {
+      if (reader.result instanceof ArrayBuffer) resolve(reader.result);
+      else reject(new Error("Le fichier audio n'a pas pu être lu."));
+    };
+    reader.readAsArrayBuffer(audio);
+  });
+}
+
+export { createDemoSongDraft };

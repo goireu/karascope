@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { loadLatencyOffsetMs, saveLatencyOffsetMs } from '../../audio/latency';
-import { loadPreferences, updatePreferences } from '../../storage';
+import { loadPreferences, updatePreferences, type OctaveShift } from '../../storage';
 import { Button, buttonClassName, Field, Select } from '../../ui';
 import { IconArrowRight, IconInfo } from '../shell/icons';
 
@@ -25,6 +25,15 @@ export function SettingsPage() {
   );
   const [sensitivitySaved, setSensitivitySaved] = useState(() => loadPreferences().micSensitivity);
   const [sensitivityError, setSensitivityError] = useState<string | null>(null);
+  const [toleranceDraft, setToleranceDraft] = useState(() =>
+    String(loadPreferences().toleranceCents),
+  );
+  const [toleranceSaved, setToleranceSaved] = useState(() => loadPreferences().toleranceCents);
+  const [toleranceError, setToleranceError] = useState<string | null>(null);
+  const [octaveShift, setOctaveShift] = useState<OctaveShift>(() => loadPreferences().octaveShift);
+  const [octaveError, setOctaveError] = useState<string | null>(null);
+  const [showCurve, setShowCurve] = useState(() => loadPreferences().showOriginalPitchCurve);
+  const [curveError, setCurveError] = useState<string | null>(null);
 
   return (
     <div className="page">
@@ -33,15 +42,14 @@ export function SettingsPage() {
         <h1>Réglages</h1>
         <p className="page-head__lead">
           Les réglages sont enregistrés uniquement sur cet appareil, dans le stockage local du
-          navigateur. La latence et la sensibilité du micro sont déjà actives ; les autres champs
-          seront reliés à la session et à la bibliothèque dans les prochaines étapes.
+          navigateur. Latence, sensibilité, tolérance, octave et courbe d’origine s’appliquent à la
+          session de chant ; la bibliothèque reprendra ces valeurs dans les prochaines étapes.
         </p>
       </header>
 
       <div className="callout callout--info" role="note">
-        <strong>Réglages actifs.</strong> Le décalage de latence et la sensibilité du micro sont
-        enregistrés par appareil. Le choix du périphérique et la calibration complète arrivent avec
-        l’écran de session.
+        <strong>Réglages actifs.</strong> Latence, sensibilité, tolérance de justesse, comparaison
+        d’octave et courbe d’origine sont enregistrés par appareil et repris par l’écran Session.
       </div>
 
       <div className="settings-grid">
@@ -173,9 +181,39 @@ export function SettingsPage() {
               min={5}
               max={50}
               step={5}
-              defaultValue={35}
-              hint="En cents, entre 5 et 50. Plus la valeur est basse, plus le repère est exigeant."
-              disabled
+              value={toleranceDraft}
+              onChange={(event) => {
+                const raw = event.target.value;
+                setToleranceDraft(raw);
+                if (raw.trim() === '') return;
+                const parsed = Number(raw);
+                if (!Number.isFinite(parsed) || parsed < 5 || parsed > 50) return;
+                try {
+                  const updated = updatePreferences({ toleranceCents: parsed });
+                  setToleranceSaved(updated.toleranceCents);
+                  setToleranceError(null);
+                } catch (error) {
+                  setToleranceError(storageErrorMessage(error));
+                }
+              }}
+              onBlur={() => {
+                const parsed = toleranceDraft.trim() === '' ? Number.NaN : Number(toleranceDraft);
+                if (!Number.isFinite(parsed)) {
+                  setToleranceDraft(String(toleranceSaved));
+                  return;
+                }
+                const clamped = Math.min(50, Math.max(5, Math.round(parsed)));
+                try {
+                  const updated = updatePreferences({ toleranceCents: clamped });
+                  setToleranceSaved(updated.toleranceCents);
+                  setToleranceDraft(String(updated.toleranceCents));
+                  setToleranceError(null);
+                } catch (error) {
+                  setToleranceError(storageErrorMessage(error));
+                }
+              }}
+              error={toleranceError ?? undefined}
+              hint={`En cents, entre 5 et 50 (valeur enregistrée : ${toleranceSaved}). Plus la valeur est basse, plus le repère est exigeant.`}
             />
             <Select
               id="octave-shift"
@@ -186,10 +224,56 @@ export function SettingsPage() {
                 { value: '0', label: 'Aucune transposition (0)' },
                 { value: '12', label: 'Une octave au-dessus (+12)' },
               ]}
-              defaultValue="auto"
-              hint="La comparaison automatique choisit l’octave la plus proche de la voix."
-              disabled
+              value={String(octaveShift)}
+              onChange={(event) => {
+                const value = event.target.value;
+                const next: OctaveShift =
+                  value === 'auto'
+                    ? 'auto'
+                    : value === '-12' || value === '0' || value === '12'
+                      ? (Number(value) as OctaveShift)
+                      : 'auto';
+                try {
+                  const updated = updatePreferences({ octaveShift: next });
+                  setOctaveShift(updated.octaveShift);
+                  setOctaveError(null);
+                } catch (error) {
+                  setOctaveError(storageErrorMessage(error));
+                }
+              }}
+              error={octaveError ?? undefined}
+              hint="Le mode automatique choisit l’octave la plus proche de la voix ; le décalage ne modifie jamais la partition."
             />
+            <label className="session-checkbox" htmlFor="settings-show-curve">
+              <input
+                id="settings-show-curve"
+                type="checkbox"
+                checked={showCurve}
+                onChange={(event) => {
+                  try {
+                    const updated = updatePreferences({
+                      showOriginalPitchCurve: event.target.checked,
+                    });
+                    setShowCurve(updated.showOriginalPitchCurve);
+                    setCurveError(null);
+                  } catch (error) {
+                    setCurveError(storageErrorMessage(error));
+                  }
+                }}
+                aria-describedby="settings-show-curve-hint"
+              />
+              <span>Afficher la voix d’origine (courbe F0) dans le couloir</span>
+            </label>
+            <p id="settings-show-curve-hint" className="ui-field__hint">
+              {showCurve
+                ? 'La courbe d’origine s’affiche en pointillés fins derrière les notes et votre trace lorsqu’elle existe.'
+                : 'La courbe d’origine est masquée ; les notes cibles et votre voix restent visibles.'}
+            </p>
+            {curveError ? (
+              <p className="ui-field__error" role="alert">
+                {curveError}
+              </p>
+            ) : null}
           </div>
         </section>
 
@@ -201,8 +285,9 @@ export function SettingsPage() {
             </div>
           </div>
           <p className="panel__hint">
-            Le mouvement réduit respecte déjà le réglage du système. Un mode contraste renforcé et
-            des repères non colorés seront proposés ici.
+            Le mouvement réduit respecte déjà le réglage du système. La session utilise aussi des
+            repères non colorés (formes, pointillés, icônes et textes) pour rester lisible sans la
+            couleur.
           </p>
           <div className="token-row" aria-label="Palette de repères accessibles">
             <span className="token-chip token-chip--primary">Cible</span>

@@ -71,3 +71,48 @@ describe('SettingsPage — latence et sensibilité', () => {
     expect(screen.getByRole('link', { name: /Ouvrir le Tuner/ })).toHaveAttribute('href', '/tuner');
   });
 });
+
+describe('SettingsPage — justesse, octave et courbe d’origine', () => {
+  it('enregistre la tolérance dans [5, 50], l’octave et la courbe, puis les relit', async () => {
+    const user = userEvent.setup();
+    const { unmount } = renderSettings();
+    const tolerance = screen.getByLabelText('Tolérance de la zone juste');
+    expect(tolerance).toHaveValue(35);
+    expect(tolerance).toBeEnabled();
+
+    await user.clear(tolerance);
+    await user.type(tolerance, '20');
+    expect(loadPreferences().toleranceCents).toBe(20);
+    expect(screen.getByText(/valeur enregistrée : 20/)).toBeInTheDocument();
+
+    await user.clear(tolerance);
+    await user.type(tolerance, '100');
+    await user.tab();
+    expect(loadPreferences().toleranceCents).toBe(50);
+    expect(tolerance).toHaveValue(50);
+
+    await user.clear(tolerance);
+    await user.type(tolerance, '1');
+    await user.tab();
+    expect(loadPreferences().toleranceCents).toBe(5);
+    expect(tolerance).toHaveValue(5);
+
+    const octave = screen.getByLabelText('Comparaison à l’octave');
+    expect(octave).toHaveValue('auto');
+    await user.selectOptions(octave, '-12');
+    expect(loadPreferences().octaveShift).toBe(-12);
+    expect(screen.getByText(/décalage ne modifie jamais la partition/)).toBeInTheDocument();
+
+    const curve = screen.getByLabelText(/Afficher la voix d’origine/);
+    expect(curve).toBeChecked();
+    await user.click(curve);
+    expect(loadPreferences().showOriginalPitchCurve).toBe(false);
+    expect(screen.getByText(/courbe d’origine est masquée/)).toBeInTheDocument();
+
+    unmount();
+    renderSettings();
+    expect(screen.getByLabelText('Tolérance de la zone juste')).toHaveValue(5);
+    expect(screen.getByLabelText('Comparaison à l’octave')).toHaveValue('-12');
+    expect(screen.getByLabelText(/Afficher la voix d’origine/)).not.toBeChecked();
+  });
+});
