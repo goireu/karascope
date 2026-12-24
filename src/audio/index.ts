@@ -4,6 +4,7 @@
  */
 export * from './audioPipeline';
 export * from './inputDevices';
+export * from './interactiveCalibration';
 export * from './latency';
 export * from './micCapture';
 export * from './pitchDetector';

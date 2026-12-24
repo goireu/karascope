@@ -260,11 +260,15 @@ describe('SettingsPage — réinitialisation et effacement confirmés (#40)', ()
     ).toBeInTheDocument();
   });
 
-  it('propose le lien vers la gestion détaillée du stockage', () => {
+  it('propose le lien vers la gestion détaillée du stockage et « Revoir l’installation »', () => {
     renderSettings();
     expect(screen.getByRole('link', { name: /Gérer le stockage/ })).toHaveAttribute(
       'href',
       '/stockage',
+    );
+    expect(screen.getByRole('link', { name: /Revoir l’installation/ })).toHaveAttribute(
+      'href',
+      '/bienvenue',
     );
   });
 });

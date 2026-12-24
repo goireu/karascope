@@ -1,10 +1,20 @@
 import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { updatePreferences } from '../storage';
+import {
+  ONBOARDING_STORAGE_KEY,
+  ONBOARDING_VERSION,
+  isOnboardingDone,
+  updatePreferences,
+} from '../storage';
 import { App } from './App';
 
 beforeEach(() => {
+  window.localStorage.clear();
+  window.localStorage.setItem(
+    ONBOARDING_STORAGE_KEY,
+    JSON.stringify({ onboardingDone: true, version: ONBOARDING_VERSION, micDenied: false }),
+  );
   window.history.pushState({}, '', '/');
 });
 
@@ -183,6 +193,10 @@ describe('App — modale de la démo', () => {
 describe('App — préférences d’affichage globales (#40)', () => {
   it('applique contraste et mouvement réduit à toute la coque immédiatement', () => {
     window.localStorage.clear();
+    window.localStorage.setItem(
+      ONBOARDING_STORAGE_KEY,
+      JSON.stringify({ onboardingDone: true, version: ONBOARDING_VERSION, micDenied: false }),
+    );
     const { container } = render(<App />);
     const shell = container.querySelector('.app-shell');
     expect(shell).toHaveAttribute('data-high-contrast', 'false');
@@ -194,5 +208,56 @@ describe('App — préférences d’affichage globales (#40)', () => {
     expect(shell).toHaveAttribute('data-high-contrast', 'true');
     expect(shell).toHaveAttribute('data-reduced-motion', 'true');
     window.localStorage.clear();
+  });
+});
+
+describe('App — onboarding au premier lancement (#41)', () => {
+  it('affiche l’installation avant l’accueil, étape 1 sur 3, puis laisse accéder à la bibliothèque', async () => {
+    window.localStorage.clear();
+    const user = userEvent.setup();
+    window.history.pushState({}, '', '/');
+    render(<App />);
+    expect(
+      screen.getByRole('heading', { level: 1, name: 'Bienvenue dans Karascope' }),
+    ).toBeInTheDocument();
+    expect(screen.getByTestId('onboarding-progress')).toHaveTextContent('Étape 1 sur 3');
+    expect(
+      screen.queryByRole('heading', { level: 1, name: /Chantez juste/ }),
+    ).not.toBeInTheDocument();
+    expect(window.location.pathname).toBe('/bienvenue');
+
+    await user.click(screen.getByTestId('onboarding-skip'));
+    expect(screen.getByRole('heading', { level: 1, name: /Chantez juste/ })).toBeInTheDocument();
+    expect(window.location.pathname).toBe('/');
+    expect(isOnboardingDone()).toBe(true);
+  });
+
+  it('respecte le mouvement réduit et le clavier pendant l’installation', async () => {
+    window.localStorage.clear();
+    updatePreferences({ reducedMotion: true, highContrast: true });
+    const user = userEvent.setup();
+    window.history.pushState({}, '', '/');
+    const { container } = render(<App />);
+    const shell = container.querySelector('.app-shell');
+    expect(shell).toHaveAttribute('data-reduced-motion', 'true');
+    expect(shell).toHaveAttribute('data-high-contrast', 'true');
+    expect(screen.getByTestId('onboarding-progress')).toHaveTextContent('Étape 1 sur 3');
+
+    expect(screen.getByRole('main')).toHaveFocus();
+    await user.tab();
+    expect(screen.getByTestId('onboarding-skip')).toHaveFocus();
+  });
+
+  it('rouvre l’installation depuis les Réglages avec le lien « Revoir l’installation »', async () => {
+    const user = userEvent.setup();
+    window.history.pushState({}, '', '/reglages');
+    render(<App />);
+    const link = screen.getByTestId('review-onboarding');
+    expect(link).toHaveAttribute('href', '/bienvenue');
+    await user.click(link);
+    expect(
+      screen.getByRole('heading', { level: 1, name: 'Revoir l’installation' }),
+    ).toBeInTheDocument();
+    expect(screen.getByTestId('onboarding-progress')).toHaveTextContent('Étape 1 sur 3');
   });
 });

@@ -41,5 +41,16 @@ export type {
   PreferencesListener,
   PreferencesOptions,
 } from './preferences';
-export { clearLocalData, ONBOARDING_STORAGE_KEY } from './localData';
+export { clearLocalData } from './localData';
 export type { ClearLocalDataOptions } from './localData';
+export {
+  completeOnboarding,
+  DEFAULT_ONBOARDING_STATE,
+  isOnboardingDone,
+  loadOnboardingState,
+  markOnboardingMicDenied,
+  ONBOARDING_STORAGE_KEY,
+  ONBOARDING_VERSION,
+  resetOnboarding,
+} from './onboarding';
+export type { OnboardingOptions, OnboardingState } from './onboarding';

@@ -1,12 +1,21 @@
-import { BrowserRouter, Route, Routes } from 'react-router-dom';
+import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+import { isOnboardingDone } from '../storage';
 import { ToastProvider } from '../ui';
 import { AppShell } from './shell/AppShell';
 import { HomePage } from './pages/HomePage';
 import { ImportPage } from './pages/ImportPage';
 import { NotFoundPage } from './pages/NotFoundPage';
+import { OnboardingPage } from './pages/OnboardingPage';
 import { SessionPage } from './pages/SessionPage';
 import { SettingsPage } from './pages/SettingsPage';
 import { TunerPage } from './pages/TunerPage';
+
+function HomeRoute() {
+  if (!isOnboardingDone()) {
+    return <Navigate to="/bienvenue" replace />;
+  }
+  return <HomePage />;
+}
 
 /** Routes de l'application, sans routeur, pour pouvoir être testées avec un routeur mémoire. */
 export function AppRoutes() {
@@ -14,7 +23,8 @@ export function AppRoutes() {
     <ToastProvider>
       <Routes>
         <Route element={<AppShell />}>
-          <Route index element={<HomePage />} />
+          <Route index element={<HomeRoute />} />
+          <Route path="bienvenue" element={<OnboardingPage />} />
           <Route path="session" element={<SessionPage />} />
           <Route path="import" element={<ImportPage />} />
           <Route path="reglages" element={<SettingsPage />} />

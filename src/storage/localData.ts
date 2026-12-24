@@ -1,8 +1,6 @@
 import { deleteKarascopeDatabase } from './songStorage';
 import { DEVICE_ID_STORAGE_KEY, resetPreferences } from './preferences';
-
-/** Clé localStorage de l'état d'onboarding (version du parcours). */
-export const ONBOARDING_STORAGE_KEY = 'karascope.onboarding.v1';
+import { ONBOARDING_STORAGE_KEY } from './onboarding';
 
 export interface ClearLocalDataOptions {
   /** Suppression IndexedDB remplaçable dans les tests. */

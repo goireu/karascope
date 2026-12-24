@@ -550,6 +550,14 @@ export function SettingsPage({ enumerateDevices, clearData }: SettingsPageProps 
       </div>
 
       <div className="page-actions">
+        <Link
+          to="/bienvenue"
+          state={{ returnTo: '/reglages' }}
+          className={buttonClassName('ghost')}
+          data-testid="review-onboarding"
+        >
+          Revoir l’installation
+        </Link>
         <Link to="/session" className={buttonClassName('secondary')}>
           Aller à la session
           <IconArrowRight size={16} />
