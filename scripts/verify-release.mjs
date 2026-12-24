@@ -64,6 +64,10 @@ const FORBIDDEN_NAME_PATTERNS = [
   { name: 'audio factice de test', pattern: /voix-factice/i },
   { name: 'source map', pattern: /\.map$/ },
   { name: 'rapport de couverture', pattern: /(^|\/)coverage(\/|$)/ },
+  { name: 'outil tools/chart', pattern: /(^|\/)tools\/chart(\/|$)/ },
+  { name: 'code Python expérimental', pattern: /\.py$/i },
+  { name: 'modèle ONNX expérimental', pattern: /\.onnx$/i },
+  { name: 'module WASM expérimental', pattern: /\.wasm$/i },
 ];
 
 const FORBIDDEN_TEXT_PATTERNS = [

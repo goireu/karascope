@@ -155,3 +155,10 @@ calcule précision, rappel et F1 par extrait, backend (`crepe`, `pyin`) et régl
 contient les résultats, les seuils proposés (recommandée / relecture manuelle / non recommandée)
 et les limites explicites (voix mixée, chœurs, fausses notes, instruments graves). Les vrais
 backends et les enregistrements réels sous droits restent non mesurés ici.
+
+## Étude navigateur WASM/ONNX/WebGPU (#58)
+
+L'étude versionnée [`docs/research/browser-melody-extraction.md`](../../docs/research/browser-melody-extraction.md)
+compare YIN/pYIN léger, CREPE `tiny`/`full` ONNX WASM et une chaîne complète avec séparation, sur
+la base des mesures #23 et d'un benchmark CLI sur la démo de référence. Recommandation explicite :
+**NO-GO** pour l'application/bundle v1.0 ; aucun code expérimental n'est ajouté ici.

@@ -87,6 +87,22 @@ describe('vérification du bundle de production (#51)', () => {
     expect(result.errors.join('\n')).toMatch(/fixture E2E|fichier de test/);
   });
 
+  it("refuse tout code d'étude Python/WASM/ONNX dans le bundle (#58)", async () => {
+    const root = bundle();
+    mkdirSync(join(root, 'tools', 'chart'), { recursive: true });
+    writeFileSync(join(root, 'tools', 'chart', 'extract.py'), 'print(1)');
+    mkdirSync(join(root, 'assets'), { recursive: true });
+    writeFileSync(join(root, 'assets', 'crepe_onnx_tiny.onnx'), 'onnx');
+    writeFileSync(join(root, 'assets', 'experimental.wasm'), 'wasm');
+    const result = await verifyReleaseDirectory(root, { base: '/' });
+    expect(result.ok).toBe(false);
+    const errors = result.errors.join('\n');
+    expect(errors).toMatch(/outil tools\/chart/);
+    expect(errors).toMatch(/code Python expérimental/);
+    expect(errors).toMatch(/modèle ONNX expérimental/);
+    expect(errors).toMatch(/module WASM expérimental/);
+  });
+
   it('refuse une base incohérente, un manifeste absolu ou un marqueur non résolu', async () => {
     const root = bundle('/');
     writeFileSync(
