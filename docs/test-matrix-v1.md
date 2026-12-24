@@ -71,10 +71,10 @@ Précisions :
 | `npm run typecheck`                | 0 erreur                                                        | Réussi (0 erreur), 24/12/2026                                               |
 | `npm run lint`                     | 0 avertissement                                                 | Réussi (0 avertissement), 24/12/2026                                        |
 | `npm run format:check`             | Tous fichiers conformes                                         | Réussi (tous fichiers conformes), 24/12/2026                                |
-| `npm test`                         | Tous les tests Vitest verts                                     | 70 fichiers, 580 tests verts, 24/12/2026 (évolutions #59–#64 incluses)      |
+| `npm test`                         | Tous les tests Vitest verts                                     | 70 fichiers, 584 tests verts, 24/12/2026 (évolutions #59–#64 incluses)      |
 | `npm run build`                    | Build de production dans `dist/`                                | Réussi (`dist/`, 24/12/2026)                                                |
-| `npm run test:e2e`                 | Playwright Chromium : session, qualité, mobile, PWA, évolutions | 16 tests E2E verts (Chromium), 24/12/2026                                   |
-| `npm run verify:release`           | Bundle sans secret/fixture/source map                           | Réussi (16 fichiers, 4,94 Mo, base `/`), 24/12/2026                         |
+| `npm run test:e2e`                 | Playwright Chromium : session, qualité, mobile, PWA, évolutions | 17 tests E2E verts (Chromium), 24/12/2026                                   |
+| `npm run verify:release`           | Bundle sans secret/fixture/source map                           | Réussi (16 fichiers, 4,95 Mo, base `/`), 24/12/2026                         |
 | `npm run check:reproducible`       | Deux builds identiques octet pour octet                         | Réussi (16 fichiers identiques), 24/12/2026                                 |
 | `npm run measure:session`          | 3 lectures, rapport JSON desktop/mobile                         | Desktop 60 fps / 0 frame > 33 ms ; mobile émulé 59,99 fps / 0 frame > 33 ms |
 | `npm run measure:transpose`        | Artefact comparatif avant/après accepté                         | Réussi : démo +2/−3/+6/−6 et tons 440 Hz, `docs/transpose-validation.json`  |

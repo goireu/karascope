@@ -16,7 +16,7 @@ Version **1.0.0** — voir [`CHANGELOG.md`](CHANGELOG.md).
   trop haut, mauvaise note, silence, attente) avec des repères non colorés.
 - **Score, combo et bilan** : score local par phrase et global (barème documenté), combo avec
   ruptures, temps juste, résumé de fin de chanson avec trois passages à retravailler et aperçu
-  des notes et de la voix.
+  des notes et de la voix ; affichage désactivable dans les Réglages.
 - **Transposition ±6 demi-tons** : musique et notes cibles décalées sans changer tempo ni durée,
   avec calcul local hors ligne, latence ajoutée nulle et repli si indisponible.
 - **Boucle A-B** : répétez un passage difficile avec points A/B, compte à rebours, retour avec
@@ -28,7 +28,8 @@ Version **1.0.0** — voir [`CHANGELOG.md`](CHANGELOG.md).
 - **Import local** : audio MP3/WAV/OGG (50 Mo max), LRC optionnel (2 Mo max) et partition
   `chart.json` obligatoire (2 Mo max), avec import MIDI optionnel de la mélodie et assistant LRC.
 - **Réglages par appareil** : micro, volume, sensibilité, latence, tolérance de justesse,
-  comparaison d’octave, courbe d’origine, contraste et mouvement réduit.
+  comparaison d’octave, courbe d’origine, affichage du score et du résumé, contraste et mouvement
+  réduit.
 - **Mobile** : vue compacte sous 768 px ou en paysage de téléphone, cibles tactiles de 44 px,
   safe areas (encoches), canvas plafonné à un DPR de 1,5, Wake Lock (écran maintenu allumé) et
   latence réglable de −400 à +400 ms par pas de 10 ms.
@@ -155,6 +156,10 @@ suivre le rythme de l’enregistrement.
   sous 70 % (avec position et libellé) et aperçu SVG par formes distinctes ; sans voix fiable,
   aucun score trompeur n’est affiché. « Rejouer » remet tout à zéro, « Retour à l’accueil »
   libère le micro.
+- **Affichage optionnel du score et du résumé** : dans **Réglages → Affichage**, la case
+  « Afficher le score, le combo et le résumé de fin de chanson » (activée par défaut, persistant
+  par appareil) masque ces deux panneaux sans bloquer la session : couloir, paroles, justesse,
+  transport, « Rejouer » et « Retour » restent disponibles.
 - **Transposition** : sélecteur −6 à +6 demi-tons ; l’audio est traité localement hors ligne
   (time-stretch WSOLA + rééchantillonnage) à tempo et durée constants, notes et courbe F0
   affichées sont décalées sans modifier le chart, et le changement de tampon se fait à position
@@ -323,7 +328,7 @@ public/      icônes PWA, manifeste, exemple de partition, démo « Au clair de 
   `e2e/mobile.spec.ts` (vue compacte, safe areas, paysage, DPR, latence mobile),
   `e2e/pwa-offline.spec.ts` (manifeste, précache, rechargement et lecture réseau coupé) et
   `e2e/evolutions.spec.ts` (score, bilan, transposition, assistant LRC, boucle A-B, enregistrement
-  local).
+  local et affichage optionnel du score et du résumé).
 - Le workflow `.github/workflows/ci.yml` exécute sur chaque `push` et `pull_request` : `npm ci`,
   `typecheck`, `lint`, `format:check`, `npm test`, `build` et les tests E2E Chromium. Aucun secret
   n’est requis et aucun déploiement n’est déclenché.

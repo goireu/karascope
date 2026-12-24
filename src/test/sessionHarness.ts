@@ -58,6 +58,7 @@ export const UI_DEFAULT_PREFS: Preferences = {
   octaveShift: 'auto',
   toleranceCents: 35,
   showOriginalPitchCurve: true,
+  showScore: true,
   reducedMotion: false,
   highContrast: false,
 };

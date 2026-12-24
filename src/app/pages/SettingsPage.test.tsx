@@ -164,6 +164,38 @@ describe('SettingsPage — audio complet, affichage et application immédiate (#
     expect(screen.getByLabelText('Réduire les animations')).toBeChecked();
   });
 
+  it('enregistre l’affichage du score et du résumé avec libellé et aide accessibles, puis le relit', async () => {
+    const user = userEvent.setup();
+    const { unmount } = renderSettings();
+    const toggle = screen.getByLabelText(
+      'Afficher le score, le combo et le résumé de fin de chanson',
+    );
+    expect(toggle).toBeChecked();
+    expect(toggle).toHaveAccessibleDescription(
+      /score local, le combo et le résumé de fin de chanson sont affichés/,
+    );
+
+    await user.click(toggle);
+    expect(loadPreferences().showScore).toBe(false);
+    expect(toggle).not.toBeChecked();
+    expect(toggle).toHaveAccessibleDescription(
+      /masqués : le couloir, les paroles, la justesse, le transport et les boutons Rejouer et Retour restent disponibles/,
+    );
+
+    unmount();
+    const restored = renderSettings();
+    expect(
+      screen.getByLabelText('Afficher le score, le combo et le résumé de fin de chanson'),
+    ).not.toBeChecked();
+    restored.unmount();
+
+    renderSettings();
+    await user.click(
+      screen.getByLabelText('Afficher le score, le combo et le résumé de fin de chanson'),
+    );
+    expect(loadPreferences().showScore).toBe(true);
+  });
+
   it('affiche une aide française si l’énumération des micros échoue', async () => {
     renderSettings({
       enumerateDevices: async () => {
@@ -185,8 +217,12 @@ describe('SettingsPage — réinitialisation et effacement confirmés (#40)', ()
     await user.clear(sensitivity);
     await user.type(sensitivity, '0.75');
     await user.click(screen.getByLabelText('Contraste renforcé'));
+    await user.click(
+      screen.getByLabelText('Afficher le score, le combo et le résumé de fin de chanson'),
+    );
     expect(loadPreferences().micSensitivity).toBe(0.75);
     expect(loadPreferences().highContrast).toBe(true);
+    expect(loadPreferences().showScore).toBe(false);
 
     await user.click(screen.getByTestId('open-reset-preferences'));
     let dialog = screen.getByRole('dialog', { name: 'Réinitialiser les réglages ?' });
@@ -209,12 +245,16 @@ describe('SettingsPage — réinitialisation et effacement confirmés (#40)', ()
       octaveShift: 'auto',
       toleranceCents: 35,
       showOriginalPitchCurve: true,
+      showScore: true,
       highContrast: false,
       reducedMotion: false,
     });
     expect(screen.getByLabelText('Sensibilité du micro')).toHaveValue(0.5);
     expect(screen.getByLabelText('Contraste renforcé')).not.toBeChecked();
     expect(screen.getByLabelText('Réduire les animations')).not.toBeChecked();
+    expect(
+      screen.getByLabelText('Afficher le score, le combo et le résumé de fin de chanson'),
+    ).toBeChecked();
     expect(window.localStorage.getItem('karascope.onboarding.v1')).toBe('{"done":true}');
     expect(window.localStorage.getItem('chanson-temoin')).toBe('conservée');
     expect(screen.getByTestId('settings-status')).toHaveTextContent(/Réglages réinitialisés/);

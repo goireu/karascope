@@ -203,8 +203,8 @@ export function SettingsPage({ enumerateDevices, clearData }: SettingsPageProps 
 
       <div className="callout callout--info" role="note">
         <strong>Réglages actifs.</strong> Micro, volume, sensibilité, latence, octave, tolérance,
-        courbe d’origine, contraste et mouvement réduit sont repris par la Session et le Tuner dès
-        qu’ils sont modifiés.
+        courbe d’origine, affichage du score et du résumé, contraste et mouvement réduit sont repris
+        par la Session et le Tuner dès qu’ils sont modifiés.
       </div>
 
       {statusMessage ? (
@@ -528,6 +528,22 @@ export function SettingsPage({ enumerateDevices, clearData }: SettingsPageProps 
                 ? 'Les animations et transitions sont désactivées dans toute l’application.'
                 : 'Les animations suivent le réglage de votre système ; cochez pour les désactiver partout.'}
             </p>
+            <label className="session-checkbox" htmlFor="settings-show-score">
+              <input
+                id="settings-show-score"
+                type="checkbox"
+                checked={preferences.showScore}
+                onChange={(event) => persistPatch({ showScore: event.target.checked }, 'display')}
+                aria-describedby="settings-show-score-hint"
+                data-testid="settings-show-score"
+              />
+              <span>Afficher le score, le combo et le résumé de fin de chanson</span>
+            </label>
+            <p id="settings-show-score-hint" className="ui-field__hint">
+              {preferences.showScore
+                ? 'Le score local, le combo et le résumé de fin de chanson sont affichés pendant la session.'
+                : 'Le score, le combo et le résumé sont masqués : le couloir, les paroles, la justesse, le transport et les boutons Rejouer et Retour restent disponibles.'}
+            </p>
             {errors.display ? (
               <p className="ui-field__error" role="alert">
                 {errors.display}
@@ -642,7 +658,7 @@ export function SettingsPage({ enumerateDevices, clearData }: SettingsPageProps 
         <p>
           Seront remis aux valeurs par défaut : micro par défaut du système, volume 80 %,
           sensibilité 0,5, latence 0 ms, octave automatique, tolérance 35 cents, courbe d’origine
-          affichée, contraste normal et animations non réduites.
+          affichée, score et résumé affichés, contraste normal et animations non réduites.
         </p>
         <p className="panel__hint">
           Ne seront pas supprimés : chansons et blobs de la bibliothèque, identifiant d’appareil,

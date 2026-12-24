@@ -16,6 +16,10 @@ partir de la version 1.0.0 ; aucun tag n’est créé automatiquement par le dé
 - **Résumé de fin de chanson (#60)** : écran `SummaryPanel` avec score, temps juste, meilleure
   série, notes manquées, jusqu’à trois passages sous 70 % (position + libellé), aperçu SVG par
   formes distinctes, état sans voix fiable, actions Rejouer et Retour à l’accueil.
+- **Affichage optionnel du score et du résumé (#59, #60)** : préférence locale `showScore`
+  persistée par appareil (activée par défaut), case accessible dans **Réglages → Affichage**
+  masquant `ScorePanel` et `SummaryPanel` sans bloquer la session standard ni modifier les autres
+  fonctionnalités.
 - **Transposition ±6 demi-tons (#61)** : pitch shift local hors ligne WSOLA + rééchantillonnage
   à tempo et durée constants, notes et courbe F0 décalées sans modifier le chart, échange de
   tampon à position constante avec fondu 12 ms et 0 ms de latence ajoutée, repli français, script

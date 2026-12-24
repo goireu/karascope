@@ -18,6 +18,8 @@ export interface Preferences {
   toleranceCents: number;
   /** Afficher la courbe F0 d'origine en filigrane quand elle existe. */
   showOriginalPitchCurve: boolean;
+  /** Afficher le score, le combo et le résumé de fin de chanson en session. */
+  showScore: boolean;
   /** Réduire les animations, indépendamment du réglage système. */
   reducedMotion: boolean;
   /** Renforcer les contrastes et les repères non colorés. */
@@ -32,6 +34,7 @@ export const DEFAULT_PREFERENCES: Readonly<Preferences> = Object.freeze({
   octaveShift: 'auto',
   toleranceCents: 35,
   showOriginalPitchCurve: true,
+  showScore: true,
   reducedMotion: false,
   highContrast: false,
 });
@@ -190,6 +193,7 @@ export function sanitizePreferences(value: unknown): Preferences {
       typeof value.showOriginalPitchCurve === 'boolean'
         ? value.showOriginalPitchCurve
         : defaults.showOriginalPitchCurve,
+    showScore: typeof value.showScore === 'boolean' ? value.showScore : defaults.showScore,
     reducedMotion:
       typeof value.reducedMotion === 'boolean' ? value.reducedMotion : defaults.reducedMotion,
     highContrast:

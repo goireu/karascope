@@ -351,4 +351,62 @@ test.describe('Évolutions après la v1.0 (#59–#64) — parcours Chromium', ()
     await expect(page.getByTestId('recording-result')).not.toBeVisible();
     expect(consoleErrors).toEqual([]);
   });
+
+  test('affichage optionnel : score et résumé masqués, session standard complète', async ({
+    page,
+  }) => {
+    const consoleErrors: string[] = [];
+    page.on('console', (message) => {
+      if (message.type() === 'error') consoleErrors.push(message.text());
+    });
+
+    // Réglage persistant par appareil, désactivé depuis les Réglages.
+    await page.goto('/reglages');
+    const toggle = page.getByTestId('settings-show-score');
+    await expect(toggle).toBeChecked();
+    await expect(page.locator('#settings-show-score-hint')).toContainText(
+      /Le score local, le combo et le résumé de fin de chanson sont affichés/,
+    );
+    await toggle.click();
+    await expect(toggle).not.toBeChecked();
+    await expect(page.locator('#settings-show-score-hint')).toContainText(
+      /masqués : le couloir, les paroles, la justesse, le transport et les boutons Rejouer et Retour restent disponibles/,
+    );
+    await page.reload();
+    await expect(page.getByTestId('settings-show-score')).not.toBeChecked();
+
+    // Session standard complète sans score ni résumé.
+    await page.goto('/session');
+    const screen = page.getByTestId('session-screen');
+    await expect(screen).toHaveAttribute('data-session-status', 'ready', { timeout: 15_000 });
+    await expect(screen).toHaveAttribute('data-show-score', 'false');
+    await expect(page.getByTestId('score-panel')).toHaveCount(0);
+    await expect(page.getByTestId('pitch-lane-canvas')).toBeVisible();
+    await expect(page.locator('.session-lyrics-panel')).toBeVisible();
+    await expect(page.getByTestId('justesse-indicator')).toBeVisible();
+    await expect(page.getByTestId('session-progress')).toBeVisible();
+    await expect(page.getByTestId('session-toggle')).toContainText('Démarrer la session');
+
+    await page.getByTestId('session-toggle').click();
+    await expect(screen).toHaveAttribute('data-session-status', 'playing', { timeout: 15_000 });
+
+    // Fin de chanson : ni résumé ni score, mais Rejouer et Retour restent accessibles.
+    await page.getByTestId('session-progress').evaluate((node) => {
+      const input = node as HTMLInputElement;
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
+      setter?.call(input, '44.8');
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    await expect(screen).toHaveAttribute('data-session-status', 'ended', { timeout: 10_000 });
+    await expect(page.getByTestId('song-summary')).toHaveCount(0);
+    await expect(page.getByTestId('score-panel')).toHaveCount(0);
+    await expect(page.getByTestId('session-toggle')).toContainText('Rejouer');
+    await expect(page.getByTestId('session-home')).toBeVisible();
+    await page.getByTestId('session-toggle').click();
+    await expect(screen).toHaveAttribute('data-session-status', 'countdown', {
+      timeout: 10_000,
+    });
+    expect(consoleErrors).toEqual([]);
+  });
 });

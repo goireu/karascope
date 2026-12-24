@@ -9,6 +9,7 @@ import {
   voiceFrame,
 } from '../../test/sessionHarness';
 import type { SessionController } from '../../session/controller';
+import { updatePreferences } from '../../storage';
 import { SessionPage } from './SessionPage';
 import { ScorePanel } from '../session/ScorePanel';
 
@@ -284,6 +285,87 @@ describe('Session — résumé de fin de chanson (#60)', () => {
     await settle();
     expect(env2.transport.disposeCalls).toBe(1);
     second.unmount();
+  });
+});
+
+describe('Session — affichage optionnel du score et du résumé (#59, #60)', () => {
+  it('masque ScorePanel et SummaryPanel sans casser la session standard ni le calcul interne', async () => {
+    act(() => {
+      updatePreferences({ showScore: false });
+    });
+    const env = createUiSessionEnv();
+    render(
+      <MemoryRouter>
+        <SessionPage controllerFactory={() => env.controller} />
+      </MemoryRouter>,
+    );
+    await settle();
+    expect(screen.getByTestId('session-screen')).toHaveAttribute('data-show-score', 'false');
+    expect(screen.queryByTestId('score-panel')).not.toBeInTheDocument();
+
+    // La session standard reste complète et utilisable.
+    expect(screen.getByTestId('pitch-lane-canvas')).toBeInTheDocument();
+    expect(screen.getByTestId('lyrics-next')).toHaveTextContent('Au clair de la lune');
+    expect(screen.getByTestId('justesse-indicator')).toBeInTheDocument();
+    expect(screen.getByTestId('session-progress')).toBeInTheDocument();
+    expect(screen.getByTestId('session-toggle')).toHaveTextContent('Démarrer la session');
+    expect(screen.getByTestId('session-home')).toHaveAttribute('href', '/');
+    expect(screen.getByTestId('recording-panel')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId('session-toggle'));
+    await settle();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(3000);
+    });
+    expect(screen.getByTestId('session-screen')).toHaveAttribute('data-session-status', 'playing');
+
+    await emitVoice(env, 2.6, 60);
+    await emitVoice(env, 2.8, 60);
+    const score = env.controller.getSnapshot().score;
+    expect(score.score).toBe(100);
+    expect(score.targetFrames).toBeGreaterThan(0);
+    expect(score.combo).toBeGreaterThan(0);
+
+    act(() => {
+      env.transport.emitEnded();
+    });
+    await settle();
+    expect(screen.getByTestId('session-screen')).toHaveAttribute('data-session-status', 'ended');
+    expect(screen.queryByTestId('song-summary')).not.toBeInTheDocument();
+    expect(screen.getByTestId('session-toggle')).toHaveTextContent('Rejouer');
+    expect(screen.getByTestId('session-home')).toHaveAttribute('href', '/');
+
+    fireEvent.click(screen.getByTestId('session-toggle'));
+    await settle();
+    expect(screen.getByTestId('session-screen')).toHaveAttribute(
+      'data-session-status',
+      'countdown',
+    );
+    expect(screen.queryByTestId('score-panel')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('song-summary')).not.toBeInTheDocument();
+    await env.controller.dispose();
+  });
+
+  it('réagit immédiatement au changement de préférence sans recharger la session', async () => {
+    const { env } = await startAndPlay();
+    expect(screen.getByTestId('score-panel')).toBeInTheDocument();
+    expect(screen.getByTestId('session-screen')).toHaveAttribute('data-show-score', 'true');
+
+    act(() => {
+      updatePreferences({ showScore: false });
+    });
+    await settle();
+    expect(screen.queryByTestId('score-panel')).not.toBeInTheDocument();
+    expect(screen.getByTestId('session-screen')).toHaveAttribute('data-show-score', 'false');
+    expect(screen.getByTestId('session-screen')).toHaveAttribute('data-session-status', 'playing');
+
+    act(() => {
+      updatePreferences({ showScore: true });
+    });
+    await settle();
+    expect(screen.getByTestId('score-panel')).toBeInTheDocument();
+    expect(screen.getByTestId('session-screen')).toHaveAttribute('data-show-score', 'true');
+    await env.controller.dispose();
   });
 });
 

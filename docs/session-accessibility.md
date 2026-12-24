@@ -70,6 +70,10 @@ de justesse) : tous ≥ 4,5:1.
 - La région live (`data-testid="session-live-region"`) annonce le chargement, l’erreur, le statut,
   la note cible, la ligne de paroles et la fin de chanson, sans jamais lire les cents ni la
   fréquence à chaque frame.
+- **Réglages → Affichage** : la case « Afficher le score, le combo et le résumé de fin de
+  chanson » est une case native avec libellé complet et aide liée (`aria-describedby`) décrivant
+  l’état actif ou masqué ; désactiver l’option retire les deux panneaux sans retirer le couloir,
+  les paroles, la justesse, le transport, « Rejouer » ni « Retour ».
 - En mouvement réduit, les animations du compte à rebours et les transitions de l’aiguille sont
   supprimées ; la préférence système et le réglage local `reducedMotion` sont tous deux appliqués
   (`data-reduced-motion="true"`).

@@ -69,6 +69,7 @@ function SessionScreen({ controller }: SessionScreenProps) {
 
   const reducedMotion = prefersReducedMotion || Boolean(preferences?.reducedMotion);
   const highContrast = Boolean(preferences?.highContrast);
+  const showScore = preferences?.showScore ?? true;
 
   // Raccourcis clavier : Espace, flèches ±5 s, R — ignorés dans les champs de saisie.
   useEffect(() => {
@@ -187,6 +188,7 @@ function SessionScreen({ controller }: SessionScreenProps) {
       data-wake-lock={snapshot.wakeLockActive ? 'active' : 'inactive'}
       data-reduced-motion={reducedMotion ? 'true' : 'false'}
       data-high-contrast={highContrast ? 'true' : 'false'}
+      data-show-score={showScore ? 'true' : 'false'}
     >
       <header className="page-head session-head">
         <p className="eyebrow">Écran de chant</p>
@@ -328,7 +330,7 @@ function SessionScreen({ controller }: SessionScreenProps) {
             </div>
           ) : null}
 
-          {status === 'ended' && snapshot.summary ? (
+          {showScore && status === 'ended' && snapshot.summary ? (
             <SummaryPanel
               controller={controller}
               summary={snapshot.summary}
@@ -429,9 +431,11 @@ function SessionScreen({ controller }: SessionScreenProps) {
               <section className="panel session-justesse-panel">
                 <JustesseIndicator controller={controller} />
               </section>
-              <section className="panel session-score-panel">
-                <ScorePanel controller={controller} />
-              </section>
+              {showScore ? (
+                <section className="panel session-score-panel">
+                  <ScorePanel controller={controller} />
+                </section>
+              ) : null}
               <section className="panel session-recording-panel">
                 <RecordingPanel controller={controller} snapshot={snapshot} />
               </section>

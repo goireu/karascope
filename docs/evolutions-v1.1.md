@@ -5,6 +5,20 @@ Aucune ne crée de compte, n’envoie de requête réseau vers un tiers, n’ajo
 ligne et aucune n’altère le fonctionnement standard de la session lorsqu’elle est désactivée ou
 indisponible.
 
+## Affichage optionnel du score et du résumé (#59, #60)
+
+- Le score (#59) et le résumé de fin de chanson (#60) sont **optionnels** : la préférence locale
+  `showScore` dans `src/storage/preferences.ts` vaut `true` par défaut, est persistée par appareil
+  avec les autres réglages et retombe sur `true` si sa valeur stockée est absente ou invalide.
+- Dans **Réglages → Affichage**, la case « Afficher le score, le combo et le résumé de fin de
+  chanson » expose un libellé complet et une aide liée par `aria-describedby`, mise à jour selon
+  l’état (affiché ou masqué). Le changement s’applique immédiatement à une session ouverte et
+  persiste après rechargement.
+- Quand l’option est désactivée, `SessionPage` ne rend ni `ScorePanel` ni `SummaryPanel` (même en
+  état `ended`). Le couloir, les paroles, la justesse, le transport, « Rejouer » et « Retour »
+  restent disponibles ; le moteur de score continue de calculer sans être affiché et la session
+  standard n’est jamais bloquée. Les autres fonctionnalités (#61 à #64) ne sont pas modifiées.
+
 ## 1. Score de justesse et combo (#59)
 
 - **Moteur pur** : `src/session/scoring.ts` (sans dépendance React ni Web Audio), testé dans

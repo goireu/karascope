@@ -66,9 +66,20 @@ describe('préférences — valeurs par défaut et nettoyage', () => {
       octaveShift: 'auto',
       toleranceCents: 35,
       showOriginalPitchCurve: true,
+      showScore: true,
       reducedMotion: false,
       highContrast: false,
     });
+  });
+
+  it('conserve showScore à false et retombe sur true si la valeur est absente ou invalide', () => {
+    expect(DEFAULT_PREFERENCES.showScore).toBe(true);
+    expect(sanitizePreferences({ ...DEFAULT_PREFERENCES, showScore: false }).showScore).toBe(false);
+    expect(sanitizePreferences({ ...DEFAULT_PREFERENCES, showScore: 'non' }).showScore).toBe(true);
+    expect(sanitizePreferences({ ...DEFAULT_PREFERENCES, showScore: 0 }).showScore).toBe(true);
+    const withoutField: Record<string, unknown> = { ...DEFAULT_PREFERENCES };
+    delete withoutField.showScore;
+    expect(sanitizePreferences(withoutField).showScore).toBe(true);
   });
 
   it('retourne les valeurs par défaut quand le JSON stocké est corrompu', () => {
@@ -93,6 +104,7 @@ describe('préférences — valeurs par défaut et nettoyage', () => {
       octaveShift: -12,
       toleranceCents: 10,
       showOriginalPitchCurve: 'oui',
+      showScore: false,
       reducedMotion: true,
       highContrast: 1,
       champInconnu: 'ignoré',
@@ -105,6 +117,7 @@ describe('préférences — valeurs par défaut et nettoyage', () => {
       octaveShift: -12,
       toleranceCents: 10,
       showOriginalPitchCurve: DEFAULT_PREFERENCES.showOriginalPitchCurve,
+      showScore: false,
       reducedMotion: true,
       highContrast: DEFAULT_PREFERENCES.highContrast,
     });
@@ -162,6 +175,7 @@ describe('préférences — persistance par appareil', () => {
       musicVolume: 0.55,
       latencyOffsetMs: 80,
       octaveShift: 12,
+      showScore: false,
       reducedMotion: true,
     };
     const saved = savePreferences(preferences, { storage });
