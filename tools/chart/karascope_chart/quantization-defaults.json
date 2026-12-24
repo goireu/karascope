@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "description": "Paramètres par défaut versionnés de la quantification F0 -> notes cibles (#55).",
+  "defaults": {
+    "min_voicing": 0.5,
+    "min_note_ms": 80.0,
+    "median_filter_ms": 50.0,
+    "bridge_gap_ms": 80.0
+  }
+}

@@ -107,3 +107,30 @@ défaut.
 
 **Non vérifié dans cet environnement** : vrais torchcrepe et librosa.pyin installés, exactitude
 sur voix réelle, téléchargement des poids et GPU réel.
+
+## Quantification et export de partition (#55)
+
+Les paramètres par défaut sont versionnés dans
+[`karascope_chart/quantization-defaults.json`](karascope_chart/quantization-defaults.json)
+(`min_voicing: 0.5`, `min_note_ms: 80`, `median_filter_ms: 50`, `bridge_gap_ms: 80`) et
+surchargés par `--min-voicing`, `--min-duration-ms` et `--median-filter-ms`.
+
+Étapes de la quantification :
+
+1. seules les trames dont la confiance atteint le seuil de voisement sont retenues ;
+2. conversion en MIDI flottant, filtre médian temporel contre le vibrato, arrondi au demi-ton ;
+3. suppression des segments plus courts que 80 ms (glitches, pics de vibrato) ;
+4. fusion des segments contigus (ou séparés par un trou court ≤ 80 ms) de même hauteur ;
+5. les silences ne produisent aucune note ; les frontières sont bornées à la durée de l'audio.
+
+Sorties dans `--out` :
+
+- `chart.json` : schéma 1 validé par le miroir Python du validateur et par un test de contrat
+  Vitest qui appelle le vrai `validateChart` de l'application ; `pitchCurve` n'est présente
+  qu'avec `--include-pitch-curve` (points triés, `hz > 0`, valeurs finies, confiance `[0, 1]`) ;
+- `f0.csv` : courbe complète `t,hz,confiance` ;
+- `summary.json` et résumé affiché sur stdout : nombre de notes, durée et paramètres ;
+- `manifest.json` : options, moteurs, étapes et sorties.
+
+`--lyrics paroles.lrc` ajoute les lignes horodatées LRC au champ `lyrics` de la partition (sans
+alignement mot à mot automatique).

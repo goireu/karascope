@@ -12,7 +12,10 @@ from .audio import inspect_wav, sha256_file
 from .config import ExtractionConfig, ensure_output_dir, parse_args, validate_config
 from .errors import ChartToolError
 from .logging_utils import Progress, configure_logging
+from .chart import build_chart, write_chart_json
 from .f0 import extract_f0, write_f0_csv
+from .lrc import parse_lrc_file
+from .quantize import QuantizeParams, format_summary, load_defaults, quantize_frames
 from .separation import purge_cache, result_to_dict, separate_voice
 
 PLANNED_STEPS = [
@@ -186,10 +189,60 @@ def run_extraction(config: ExtractionConfig, logger: Any) -> int:
         "fmax": f0_result.fmax,
         "warnings": f0_result.warnings,
     }
-    for index, (_, title) in enumerate(PLANNED_STEPS[2:], start=3):
-        progress.step(index, f"{title} (à venir)")
+    progress.step(3, PLANNED_STEPS[2][1])
+    defaults_version, default_params = load_defaults()
+    params = QuantizeParams(
+        min_voicing=config.min_voicing,
+        min_note_ms=config.min_duration_ms,
+        median_filter_ms=config.median_filter_ms,
+        bridge_gap_ms=default_params.bridge_gap_ms,
+    )
+    quantized = quantize_frames(
+        f0_result.frames,
+        duration=info.duration,
+        params=params,
+        include_pitch_curve=config.include_pitch_curve,
+    )
+    logger.info(
+        "Quantification (paramètres v%d) : %d note(s), courbe brute=%s",
+        defaults_version,
+        len(quantized.notes),
+        "incluse" if quantized.pitch_curve is not None else "omise",
+    )
 
-    steps = planned_steps("pending")
+    progress.step(4, PLANNED_STEPS[3][1])
+    lyrics = parse_lrc_file(config.lyrics) if config.lyrics is not None else None
+    chart = build_chart(
+        audio_path=config.audio,
+        duration=info.duration,
+        notes=quantized.notes,
+        title=config.title,
+        artist=config.artist,
+        credits=config.credits,
+        song_id=config.song_id,
+        lyrics=lyrics,
+        pitch_curve=quantized.pitch_curve,
+    )
+    chart_path = config.out / "chart.json"
+    write_chart_json(chart_path, chart)
+    summary_path = config.out / "summary.json"
+    summary = dict(quantized.summary)
+    summary.update(
+        {
+            "chart": str(chart_path),
+            "f0Csv": str(f0_path),
+            "backend": f0_result.backend,
+            "engine": f0_result.engine,
+            "separationEngine": separation.engine,
+            "defaultsVersion": defaults_version,
+            "lyricsLines": len(lyrics) if lyrics is not None else 0,
+        }
+    )
+    write_json(summary_path, summary)
+    summary_line = format_summary(quantized.summary)
+    print(summary_line, flush=True)
+
+    steps = planned_steps("completed")
     steps[0] = {
         "id": "separation",
         "title": PLANNED_STEPS[0][1],
@@ -202,9 +255,29 @@ def run_extraction(config: ExtractionConfig, logger: Any) -> int:
         "status": "completed",
         "details": f0_details,
     }
+    steps[2] = {
+        "id": "quantization",
+        "title": PLANNED_STEPS[2][1],
+        "status": "completed",
+        "details": summary,
+    }
+    steps[3] = {
+        "id": "export",
+        "title": PLANNED_STEPS[3][1],
+        "status": "completed",
+        "details": {
+            "chart": str(chart_path),
+            "summary": str(summary_path),
+            "notesCount": len(quantized.notes),
+            "pitchCurveIncluded": quantized.pitch_curve is not None,
+            "validatedBy": "karascope-chart/validation-schema-1",
+        },
+    }
     outputs = [
         {"path": str(separation.stem_path), "kind": "voice-stem"},
         {"path": str(f0_path), "kind": "f0-csv"},
+        {"path": str(chart_path), "kind": "chart-json"},
+        {"path": str(summary_path), "kind": "summary-json"},
     ]
     manifest = build_manifest(
         config,
@@ -212,7 +285,12 @@ def run_extraction(config: ExtractionConfig, logger: Any) -> int:
         audio_sha256=audio_sha256,
         steps=steps,
         outputs=outputs,
-        extra={"separation": result_to_dict(separation), "f0": f0_details},
+        extra={
+            "separation": result_to_dict(separation),
+            "f0": f0_details,
+            "quantization": summary,
+            "summary": summary_line,
+        },
     )
     write_json(config.out / "manifest.json", manifest)
     logger.info("Manifeste écrit dans %s", config.out / "manifest.json")
