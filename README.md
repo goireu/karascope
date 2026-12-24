@@ -1,246 +1,288 @@
 # Karascope
 
-Karaoké local-first : paroles synchronisées, note cible et hauteur de votre voix dans le navigateur.
-Aucun compte, aucun backend : les chansons et les réglages restent sur votre appareil.
+Karaoké **local-first** : paroles synchronisées, note cible et hauteur de votre voix dans le
+navigateur. Aucun compte, aucun backend, aucun envoi de fichier : les chansons, les réglages et
+votre voix restent sur votre appareil.
 
-## État du projet — bibliothèque et PWA v0.4
+Version **1.0.0** — voir [`CHANGELOG.md`](CHANGELOG.md).
 
-Cette version couvre les épopées « Socle technique & qualité », « Moteur audio & détection de
-hauteur », « Session karaoké & visualisation » et « Bibliothèque, import & réglages ». Elle
-fournit :
+## À quoi ça sert
 
-- un shell React accessible avec les écrans **Accueil** (`/`), **Session** (`/session`),
-  **Import** (`/import`), **Réglages** (`/reglages`), **Stockage** (`/stockage`), **Onboarding**
-  (`/bienvenue`) et **Tuner** (`/tuner`), en thème sombre et mouvement réduit ;
-- un modèle de partition typé et validé à l’exécution (`chart.json`, secondes flottantes) ;
-- un parseur LRC standard et enrichi (métadonnées, mots, offset, erreurs localisées) ;
-- une chanson de démonstration libre de droits, **Au clair de la lune**, générée de façon
-  déterministe (audio WAV PCM 48 kHz, LRC, partition, crédits, manifeste SHA-256) ;
-- un stockage local IndexedDB (CRUD des chansons, migration v1 → v2, gestion du quota) et des
-  préférences par appareil dans `localStorage` ;
-- le moteur audio local : capture micro sans traitement voix, pipeline AudioWorklet sans retour
-  haut-parleurs, détecteur YIN 65–1200 Hz, conversion en note française et cents, post-traitement
-  robuste (plancher de bruit adaptatif, anti-saut d’octave, maintien 150 ms), transport
-  `AudioBufferSourceNode`, alignement de latence borné ±300 ms et calibration guidée ;
-- la page **Tuner** : démarrage explicite du micro, choix du périphérique, niveau, note, octave,
-  cents, clarté, état silence, historique de hauteur sur cinq secondes et erreurs françaises
-  traitables ;
-- l’écran **Session** complet : chargement de la démo (IndexedDB puis fichiers statiques), machine à
-  états (`loading`, `ready`, `countdown`, `playing`, `paused`, `ended`, `error`), compte à rebours
-  3-2-1, couloir de hauteur Canvas 2D (fenêtre 5 s, tête de lecture à 35 %, DPR plafonné à 2),
-  notes cibles avec repères actif/suivant non colorés, trace de voix en temps réel, courbe F0
-  d’origine optionnelle, paroles synchronisées avec mot actif, indicateur de justesse avec
-  hystérésis de 100 ms, comparaison d’octave Auto/−12/0/+12, transport, raccourcis clavier,
-  gestion de l’onglet masqué, erreurs françaises et régions live discrètes ;
-- la **bibliothèque locale** : démo épinglée non supprimable, cartes importées triées par date
-  d’ajout, métadonnées, lecture sur la session choisie, suppression confirmée et jauge d’occupation ;
-- l’**assistant d’import** en trois étapes (audio MP3/WAV/OGG décodé avec garde-fou de taille,
-  LRC optionnel, `chart.json` obligatoire, exemple téléchargeable) et l’**import MIDI** optionnel
-  de la mélodie (`@tonejs/midi`, choix de piste, conversion avec tempos, offset et aperçu) ;
-- les **Réglages** actifs : périphérique, volume, sensibilité du micro, latence, tolérance de
-  justesse (10–50 cents, 35 par défaut), comparaison d’octave, courbe d’origine, contraste et
-  animations réduites, réinitialisation et effacement confirmés, appliqués en direct et persistés
-  par appareil ;
-- l’**onboarding** en trois étapes (casque, micro avec niveau, calibration de latence ou réglage
-  manuel), non bloquant, mémorisé et relançable depuis les Réglages ;
-- la **gestion du stockage** : estimation `navigator.storage.estimate()` ou repli sur les blobs,
-  taille lisible par chanson, suppression complète transactionnelle, détection et nettoyage
-  confirmé des blobs orphelins, messages français de quota ;
-- la **PWA hors-ligne** : manifeste, icônes PNG, service worker maison précachant uniquement la
-  coque et la démo (aucun cache des audios importés), nettoyage des anciens caches à l’activation
-  et invitation non bloquante à recharger après mise à jour.
+- **Chanter juste en voyant sa voix** : un couloir de hauteur affiche la mélodie cible, la trace
+  de votre voix en temps réel et, en option, la courbe F0 d’origine en pointillés.
+- **Paroles synchronisées** : LRC standard ou enrichi (mot par mot), avec mise en évidence du mot
+  actif. En vue mobile compacte, une seule ligne de paroles reste lisible.
+- **Justesse en direct** : note française, octave, cents et état de justesse (juste, trop bas,
+  trop haut, mauvaise note, silence, attente) avec des repères non colorés.
+- **Import local** : audio MP3/WAV/OGG (50 Mo max), LRC optionnel (2 Mo max) et partition
+  `chart.json` obligatoire (2 Mo max), avec import MIDI optionnel de la mélodie.
+- **Réglages par appareil** : micro, volume, sensibilité, latence, tolérance de justesse,
+  comparaison d’octave, courbe d’origine, contraste et mouvement réduit.
+- **Mobile** : vue compacte sous 768 px ou en paysage de téléphone, cibles tactiles de 44 px,
+  safe areas (encoches), canvas plafonné à un DPR de 1,5, Wake Lock (écran maintenu allumé) et
+  latence réglable de −400 à +400 ms par pas de 10 ms.
+- **Hors-ligne** : PWA installable (selon navigateur), service worker maison qui précache la coque
+  et la démo, sans jamais mettre en cache les audios importés.
 
-Les limites connues du moteur audio, de la performance, de l’accessibilité et de la nouvelle
-épopée sont détaillées dans [`docs/audio-limites.md`](docs/audio-limites.md),
-[`docs/session-performance.md`](docs/session-performance.md),
-[`docs/session-accessibility.md`](docs/session-accessibility.md),
-[`docs/session-limites.md`](docs/session-limites.md) et
-[`docs/bibliotheque-import-limites.md`](docs/bibliotheque-import-limites.md).
+## Démarrage rapide
 
-## Prérequis
+### Utiliser l’application
 
-- Node.js 22.12 ou plus récent (Node 24 LTS recommandé)
-- npm
+1. Ouvrez Karascope dans un navigateur récent (voir la section navigateurs ci-dessous).
+2. Au premier lancement, l’assistant d’installation propose trois étapes : casque, test du micro,
+   puis calibration ou réglage manuel de la latence. Chaque étape peut être passée et relancée
+   depuis **Réglages**.
+3. Sur l’**Accueil**, lancez la démo « Au clair de la lune » ou importez vos chansons depuis
+   **Import**.
+4. Branchez un **casque filaire** si possible, puis ouvrez **Session** : le micro n’est demandé
+   qu’après un clic explicite sur « Démarrer la session ». Un compte à rebours 3-2-1 précède la
+   lecture.
 
-## Démarrage
+### Développer et construire localement
+
+Prérequis : **Node.js 22.12 ou plus récent** (Node 24 LTS recommandé) et **npm**.
 
 ```bash
 npm install
 npm run dev
 ```
 
-Vite affiche l’adresse locale (par défaut `http://localhost:5173`). L’application ne fait aucun
-appel réseau vers un service tiers en fonctionnement : seuls les fichiers statiques du site sont
-servis.
+Vite affiche l’adresse locale par défaut `http://localhost:5173`. Le serveur de développement
+n’enregistre jamais de service worker. Pour tester le build de production :
 
-## Scripts
+```bash
+npm run build
+npm run preview
+```
 
-| Commande                       | Rôle                                                                                 |
-| ------------------------------ | ------------------------------------------------------------------------------------ |
-| `npm run dev`                  | Serveur de développement Vite                                                        |
-| `npm run build`                | Vérification TypeScript puis build de production dans `dist/`                        |
-| `npm run preview`              | Prévisualisation du build de production                                              |
-| `npm run typecheck`            | Vérification TypeScript stricte                                                      |
-| `npm run lint`                 | ESLint (zéro avertissement toléré)                                                   |
-| `npm run lint:fix`             | ESLint avec corrections automatiques                                                 |
-| `npm run format`               | Formatage Prettier                                                                   |
-| `npm run format:check`         | Vérification du formatage                                                            |
-| `npm test`                     | Tests Vitest (jsdom, Testing Library, fake-indexeddb)                                |
-| `npm run test:watch`           | Tests en mode veille                                                                 |
-| `npm run test:coverage`        | Tests avec rapport de couverture (`coverage/`)                                       |
-| `npm run generate:demo`        | Régénère la démo dans `public/demo/`                                                 |
-| `npm run generate:e2e-fixture` | Régénère la fixture WAV du micro factice dans `e2e/fixtures/`                        |
-| `npm run test:e2e`             | Build puis tests Playwright Chromium (prérequis : `npx playwright install chromium`) |
-| `npm run measure:session`      | Profilage 60 fps de trois lectures de la démo (rapport JSON)                         |
+Le build de production est un ensemble de fichiers **statiques** dans `dist/` : aucun serveur
+applicatif, aucune base de données et aucune variable d’environnement à l’exécution. Pour un
+déploiement sur un sous-chemin :
 
-## Structure
+```bash
+KARASCOPE_BASE=/karascope/ npm run build
+npm run verify:release -- --base=/karascope/
+```
+
+Les instructions de publication (fallback SPA, HTTPS, en-têtes de cache, GitHub Pages, Netlify,
+Vercel, nginx, Apache, Caddy) sont dans [`docs/publication-v1.md`](docs/publication-v1.md).
+
+## Navigateurs et appareils
+
+Karascope détecte les **capacités** (Web Audio, `getUserMedia`, `AudioWorklet`, canvas 2D, service
+worker, Wake Lock) et affiche un message français non bloquant si une capacité manque ; il ne
+bloque jamais sur l’agent utilisateur.
+
+| Configuration                        | Attendu / implémenté                                                  | Validation réelle dans cet environnement                           |
+| ------------------------------------ | --------------------------------------------------------------------- | ------------------------------------------------------------------ |
+| Chromium desktop (Linux, Playwright) | Tous les écrans, session, mobile simulé, PWA hors-ligne               | **Validé automatiquement** (micro factice, pas de micro physique)  |
+| Chrome et Edge desktop               | Même moteur Chromium, fonctionnalités standard                        | **Non testé** sur poste réel (non disponible ici)                  |
+| Firefox desktop                      | Web Audio, AudioWorklet, canvas, PWA                                  | **Non testé** (non installé ici)                                   |
+| Safari desktop 17/18 (macOS)         | Repli `webkitAudioContext`, reprise sur geste, contexte `interrupted` | **Non testé** (pas de macOS ici)                                   |
+| Android Chrome (smartphone réel)     | Vue compacte, tactile, Wake Lock, latence ±400 ms, PWA                | **Non testé** sur appareil physique (émulation Chromium seulement) |
+| Safari iOS 17/18 (iPhone)            | Optionnel ; limitations de stockage et PWA iOS documentées            | **Non testé** (pas d’iPhone ici)                                   |
+
+> **Honnêteté de validation.** L’environnement de cette version est Linux arm64 avec Chromium
+> headless/Playwright. Aucun appareil Android physique, iPhone, Safari, Firefox ou Edge n’a été
+> exécuté. Les critères correspondants restent **non cochés** dans
+> [`docs/test-matrix-v1.md`](docs/test-matrix-v1.md) et les correctifs Safari sont décrits dans
+> [`docs/safari-compatibilite.md`](docs/safari-compatibilite.md).
+
+Le micro exige un **contexte sécurisé** : `https://…` ou `http://localhost`. Sur un déploiement
+HTTP distant, le navigateur refuse le micro (message français dédié `INSECURE_CONTEXT`).
+
+## Utilisation détaillée
+
+### Casque, latence et Bluetooth
+
+- Un **casque filaire** limite l’écho, le larsen et la latence ; il est recommandé pour chanter.
+- Le **Bluetooth** ajoute souvent **150 à 250 ms** (parfois davantage selon le codec et le
+  téléphone). La compensation manuelle reste approximative : mesurez avec la calibration guidée
+  ou ajustez le curseur par pas de 10 ms sur mobile (bornes −400 à +400 ms) et de 5 ms sur
+  ordinateur (bornes −300 à +300 ms).
+- Un offset **positif** avance la voix pour compenser un retour audio retardé ; un offset négatif
+  la retarde. La valeur est enregistrée **par appareil** dans `localStorage`.
+- Le protocole d’alignement en plusieurs essais (seuil de 60 ms) est décrit dans
+  [`docs/test-matrix-v1.md`](docs/test-matrix-v1.md).
+
+### Importer une chanson
+
+Dans **Import** (`/import`) :
+
+1. Déposez ou choisissez un fichier audio **MP3, WAV ou OGG** (50 Mo maximum), qui est décodé
+   localement pour vérifier sa durée.
+2. Ajoutez éventuellement un fichier **LRC** (standard ou enrichi, 2 Mo maximum). Les erreurs sont
+   localisées par numéro de ligne.
+3. Ajoutez obligatoirement une partition **`chart.json`** (2 Mo maximum). Un exemple minimal est
+   téléchargeable depuis l’écran d’import (`public/exemple-chart.json`).
+4. Vérifiez le titre et l’artiste, puis enregistrez : rien n’est écrit dans IndexedDB avant la
+   validation finale, et une annulation ne laisse pas de blob orphelin.
+
+Le format complet des partitions et du LRC — champs obligatoires, unités en **secondes
+flottantes** (jamais de millisecondes), notes MIDI 0–127, tri, exemples JSON/LRC complets et
+erreurs françaises fréquentes — est documenté dans [`docs/chart-format.md`](docs/chart-format.md).
+
+L’import **MIDI** optionnel de la mélodie (via `@tonejs/midi`, licence MIT) permet de remplacer
+les notes cibles à partir d’une piste non percussive, avec tempos, offset et aperçu ; le MIDI doit
+suivre le rythme de l’enregistrement.
+
+### Session de chant
+
+- La démo est chargée depuis IndexedDB si elle a été importée, sinon depuis `public/demo/`.
+- **Compte à rebours** : le micro s’ouvre au clic sur « Démarrer la session », puis 3-2-1 précède
+  la lecture ; une pause ou un onglet masqué reprend au chiffre restant.
+- **Raccourcis clavier** (inactifs dans les champs de saisie et avec `Ctrl`/`Meta`/`Alt`) :
+  `Espace` lecture/pause (ou Rejouer depuis la fin), `←`/`→` reculer/avancer de 5 s, `R`
+  recommencer.
+- **Repères non colorés** : note active = triangle + trait médian, note suivante = pointillés +
+  chevron, voix = trait épais avec contour, courbe d’origine = pointillés fins. Chaque état de
+  justesse porte un libellé et une icône.
+- **Justesse** : six états (`attente`, `silence`, `juste`, `trop-bas`, `trop-haut`,
+  `mauvaise-note`), hystérésis de 100 ms, tolérance de 10 à 50 cents (35 par défaut) modifiable en
+  direct. Sans voix fiable, l’état n’est jamais « juste ».
+- **Octave** : `Auto` choisit parmi {−12, 0, +12} l’octave qui minimise l’écart médian sur une
+  fenêtre glissante ; le choix ne modifie jamais la partition.
+- **Mobile compact** : sous 768 px (ou en paysage de téléphone), une seule ligne de paroles, couloir
+  de 2 s, note géante, contrôles tactiles de 44 px, encoche gérée par safe areas et suggestion
+  discrète de passer en paysage. Le canvas est plafonné à un DPR de 1,5 et le mode mouvement réduit
+  plafonne son dessin à 30 images/s (audio inchangé). En lecture, Karascope demande un **Wake Lock**
+  si le navigateur le permet ; toute absence ou erreur est tolérée sans bloquer la session.
+- **Erreurs** : micro refusé/perdu, audio illisible, partition vide, paroles absentes, absence de
+  voix et recherche hors notes ont des messages français et des actions de reprise.
+
+### Confidentialité et stockage local
+
+- **Aucun compte, aucun backend, aucune télémétrie.** L’application ne fait aucun appel réseau vers
+  un service tiers : seuls les fichiers statiques du site sont servis et les formats audio sont
+  décodés dans le navigateur.
+- Les chansons importées (métadonnées, partition, LRC, blob audio) sont stockées dans **IndexedDB** ;
+  les préférences et l’état d’onboarding sont dans **`localStorage`**, par appareil.
+- **Stockage** (`/stockage`) affiche l’occupation, permet de supprimer une chanson avec
+  confirmation et de nettoyer les blobs orphelins. Effacer les données du site dans le navigateur
+  supprime tout le contenu Karascope.
+- La PWA précache uniquement la coque et la démonstration intégrée ; les audios importés ne sont
+  jamais mis en cache par le service worker.
+- Le mode hors-ligne fonctionne après un premier chargement en ligne (service worker `sw.js` généré
+  au build, invitation non bloquante à recharger après mise à jour).
+
+### Démonstration « Au clair de la lune »
+
+Le script `scripts/generate-demo.mjs` synthétise la mélodie guide et l’accompagnement, puis écrit
+dans `public/demo/` :
+
+- `au-clair-de-la-lune.wav` — PCM 48 kHz, mono, 16 bits, 45 s ;
+- `au-clair-de-la-lune.lrc` — paroles synchronisées ;
+- `au-clair-de-la-lune.chart.json` — partition valide (44 notes cibles, paroles, crédits) ;
+- `CREDITS.md` — crédits et mention du domaine public ;
+- `manifest.json` — tailles et empreintes SHA-256.
+
+**Crédits et droits** : la mélodie et les paroles traditionnelles « Au clair de la lune » sont du
+**domaine public**. Les enregistrements audio fournis sont **entièrement synthétisés** par le
+script ; aucun enregistrement ni interprétation sous droit d’auteur n’est inclus. Le détail figure
+dans [`public/demo/CREDITS.md`](public/demo/CREDITS.md). Aucune licence de code source n’est
+inventée ni déclarée pour le projet : les dépendances tierces conservent leurs licences
+respectives (par exemple `@tonejs/midi` en MIT).
+
+## Limites connues
+
+- **Validation réelle incomplète** : seuls Chromium headless et l’émulation mobile ont été
+  exécutés dans cet environnement. Firefox, Edge, Safari desktop/iOS, Android physique, micros et
+  casques réels restent à valider selon [`docs/test-matrix-v1.md`](docs/test-matrix-v1.md).
+- **Moteur audio** : détection YIN 65–1200 Hz, pas de repli sans AudioWorklet, robustesse limitée
+  en bruit très fort ou avec un riche accompagnement ; voir [`docs/audio-limites.md`](docs/audio-limites.md).
+- **Performances** : mesures Chromium desktop et mobile émulé (60 fps moyens, 0 frame > 33 ms sur
+  la démo) sans garantie sur GPU mobile réel ni batterie physique ; voir
+  [`docs/session-performance.md`](docs/session-performance.md) et
+  [`docs/mobile-performance.md`](docs/mobile-performance.md).
+- **Safari/iOS** : correctifs implémentés et testés unitairement, mais **non validés** sur un
+  appareil Apple ; voir [`docs/safari-compatibilite.md`](docs/safari-compatibilite.md).
+- **Bibliothèque, import et PWA** : limites de quota, installation réelle, lecteurs d’écran et
+  formats audio réels dans [`docs/bibliotheque-import-limites.md`](docs/bibliotheque-import-limites.md).
+- **Session** : scénarios d’erreur et procédures manuelles dans
+  [`docs/session-limites.md`](docs/session-limites.md) ; audit d’accessibilité dans
+  [`docs/session-accessibility.md`](docs/session-accessibility.md).
+- **Publication** : Lighthouse n’a pas pu être exécuté dans cet environnement (outil absent) ;
+  critère non vérifié dans [`docs/publication-v1.md`](docs/publication-v1.md) et
+  [`docs/test-matrix-v1.md`](docs/test-matrix-v1.md).
+
+## Scripts de développement
+
+| Commande                       | Rôle                                                                                       |
+| ------------------------------ | ------------------------------------------------------------------------------------------ |
+| `npm run dev`                  | Serveur de développement Vite                                                              |
+| `npm run build`                | Vérification TypeScript puis build de production dans `dist/`                              |
+| `npm run preview`              | Prévisualisation du build de production                                                    |
+| `npm run typecheck`            | Vérification TypeScript stricte                                                            |
+| `npm run lint`                 | ESLint (zéro avertissement toléré)                                                         |
+| `npm run format`               | Formatage Prettier                                                                         |
+| `npm run format:check`         | Vérification du formatage                                                                  |
+| `npm test`                     | Tests Vitest (jsdom, Testing Library, fake-indexeddb)                                      |
+| `npm run test:coverage`        | Tests avec rapport de couverture                                                           |
+| `npm run generate:demo`        | Régénère la démo dans `public/demo/`                                                       |
+| `npm run generate:e2e-fixture` | Régénère la fixture WAV du micro factice E2E                                               |
+| `npm run test:e2e`             | Build puis tests Playwright Chromium (prérequis : `npx playwright install chromium`)       |
+| `npm run measure:session`      | Profilage 60 fps de trois lectures de la démo (profil desktop par défaut)                  |
+| `npm run verify:release`       | Contrôle le bundle `dist/` (secrets, `.env`, fixtures, source maps, base, fichiers requis) |
+| `npm run check:reproducible`   | Construit deux fois le bundle et compare les empreintes SHA-256                            |
+
+Exemple de mesure mobile émulée :
+
+```bash
+npm run build
+npx playwright install chromium
+npm run measure:session -- --profile=mobile --readings=3 --output=docs/mobile-performance.json
+```
+
+## Structure du projet
 
 ```text
 src/
   app/       coque applicative, routes, pages (Accueil, Import, Session, Réglages, Stockage,
-             Onboarding, Tuner) et styles
-  app/session/ composants de la session (canvas, paroles, justesse, transport)
-  app/import/ composants de l’assistant d’import (dépôt de fichiers, import MIDI)
-  app/library/ cartes de bibliothèque et jauge de stockage
-  audio/     capture micro, pipeline AudioWorklet, détecteur YIN, post-traitement,
-             transport, latence, moteur du Tuner
+             Onboarding, Tuner), composants de session et styles
+  audio/     capture micro, contexte audio compatible Safari, pipeline AudioWorklet, YIN,
+             post-traitement, transport, latence, calibration, moteur du Tuner
   session/   machine à états, contrôleur, paroles, géométrie du couloir, trace de voix,
-             octave, justesse, renderer Canvas, chargement de la démo
+             octave, justesse, Wake Lock, renderer Canvas, chargement de la démo
   song/      types, validation de partition, parseur LRC, démo
   import/    validation audio/LRC/chart, conversion MIDI
   library/   chargement de la bibliothèque et gestion du stockage
   pwa/       générateur de service worker, client de mise à jour
   storage/   IndexedDB des chansons, préférences locales, état d’onboarding
   ui/        tokens CSS et composants réutilisables accessibles
-e2e/         tests Playwright, fixture WAV du micro factice
-docs/        limites, performance, accessibilité et choix techniques
-scripts/     générateur déterministe de la démo, fixture E2E, mesure de performance, plugin PWA,
-             générateur d’icônes
-public/demo/ fichiers générés de « Au clair de la lune »
-public/icons/ icônes PWA 192/512 et maskable
+e2e/         tests Playwright (session, mobile, qualité, PWA hors-ligne), fixture WAV factice
+docs/        formats, limites, performances, accessibilité, compatibilité, matrice et publication
+scripts/     démo déterministe, fixture E2E, mesure de performance, plugin PWA, contrôles release
+public/      icônes PWA, manifeste, exemple de partition, démo « Au clair de la lune »
 ```
 
-## Session de chant
+## Tests et intégration continue
 
-- La démo est chargée depuis IndexedDB si elle a été importée, sinon depuis `public/demo/`.
-- **Compte à rebours** : le micro s’ouvre au clic sur « Démarrer la session », puis 3-2-1 (1 s
-  chacun) précède `transport.play(0)` ; le transport n’avance pas pendant le décompte et une pause
-  ou un onglet masqué reprend au chiffre restant.
-- **Raccourcis clavier** (inactifs dans les champs de saisie, les contrôles natifs et avec
-  `Ctrl`/`Meta`/`Alt`) :
-  - `Espace` : lecture/pause (ou Rejouer depuis la fin) ;
-  - `←` / `→` : reculer/avancer de 5 s ;
-  - `R` : recommencer (retour à 0 et reprise, ou compte à rebours depuis la fin).
-- **Repères non colorés** : note active = triangle + trait médian, note suivante = pointillés +
-  chevron, voix = trait épais avec contour, courbe d’origine = pointillés fins ; la légende et les
-  états de justesse portent texte et icône.
-- **Justesse** : six états (`attente`, `silence`, `juste`, `trop-bas`, `trop-haut`,
-  `mauvaise-note`), hystérésis de 100 ms, tolérance réglable de 10 à 50 cents (35 par défaut) sans
-  redémarrage. L’absence de voix fiable ne produit jamais « juste ».
-- **Octave** : `Auto` choisit parmi {−12, 0, +12} l’octave qui minimise l’écart médian sur une
-  fenêtre glissante ; sans voix fiable, le décalage reste à 0. Le choix ne modifie jamais la
-  partition.
-- **Erreurs** : micro refusé/perdu, audio illisible, partition vide, paroles absentes, absence de
-  voix détectée et recherche hors notes ont des messages français et des actions de reprise (voir
-  [`docs/session-limites.md`](docs/session-limites.md)).
-- **Performance** : le canvas est dessiné hors React, avec DPR plafonné à 2 ; les mesures Chromium
-  (60 fps moyens, 0 frame > 33 ms, 0 tâche longue) et leurs limites sont dans
-  [`docs/session-performance.md`](docs/session-performance.md).
-- **Accessibilité** : contrastes, mouvement réduit, zoom texte 200 %, clavier, ARIA et limites
-  connues sont dans [`docs/session-accessibility.md`](docs/session-accessibility.md).
+- `npm test` exécute les tests Vitest (unitaires, composants, validation, stockage, PWA, scripts).
+- Les tests Playwright (`e2e/`) couvrent la session complète avec micro factice,
+  `e2e/session-quality.spec.ts` (1024 px, zoom 200 %, contrastes, mouvement réduit),
+  `e2e/mobile.spec.ts` (vue compacte, safe areas, paysage, DPR, latence mobile) et
+  `e2e/pwa-offline.spec.ts` (manifeste, précache, rechargement et lecture réseau coupé).
+- Le workflow `.github/workflows/ci.yml` exécute sur chaque `push` et `pull_request` : `npm ci`,
+  `typecheck`, `lint`, `format:check`, `npm test`, `build` et les tests E2E Chromium. Aucun secret
+  n’est requis et aucun déploiement n’est déclenché.
+- Avant publication, suivre [`docs/test-matrix-v1.md`](docs/test-matrix-v1.md) et
+  [`docs/publication-v1.md`](docs/publication-v1.md).
 
-## Moteur audio et Tuner
+## Documentation
 
-- Le module worklet est embarqué au build sous forme d’asset séparé
-  (`dist/assets/karascope-worklet-*.js`) et chargé via `?worker&url`.
-- Le micro n’est jamais ouvert au chargement : il démarre dans le Tuner ou au clic sur Démarrer
-  dans la session, puis s’arrête à la sortie de la page ou à la fin de la chanson. Aucun son n’est
-  renvoyé aux haut-parleurs.
-- Détecteur YIN (fenêtre 2048, hop 1024 à 48 kHz) : environ 1,1 ms par trame mesurés sur la machine
-  de développement, soit une large marge pour une cadence de 20 ms. Voir
-  [`docs/audio-limites.md`](docs/audio-limites.md) pour les limites, la robustesse au bruit et les
-  critères non vérifiables sans micro physique ni navigateur réel.
-- Le décalage manuel de latence (`−300` à `+300` ms, pas de 5 ms) et la sensibilité micro sont
-  modifiables dans **Réglages** et enregistrés par appareil dans `localStorage`.
-- L’étude sur l’intégration éventuelle de CREPE WASM/ONNX conclut à un **no-go** pour le bundle
-  de production : [rapport d’étude](docs/research/crepe-wasm-onnx.md).
-
-## Démonstration « Au clair de la lune »
-
-Le script `scripts/generate-demo.mjs` synthétise la mélodie guide et l’accompagnement, puis écrit :
-
-- `au-clair-de-la-lune.wav` — PCM 48 kHz, mono, 16 bits, 45 s ;
-- `au-clair-de-la-lune.lrc` — paroles synchronisées ;
-- `au-clair-de-la-lune.chart.json` — partition valide (notes cibles, paroles, crédits) ;
-- `CREDITS.md` — crédits et mention du domaine public ;
-- `manifest.json` — tailles et empreintes SHA-256.
-
-La génération est déterministe : deux exécutions produisent les mêmes octets. Les tests vérifient
-que les fichiers versionnés dans `public/demo/` correspondent au script, que la partition est
-valide, que le LRC est aligné à 50 ms près et que l’en-tête WAV annonce la bonne durée.
-
-## Tests E2E et fixture micro factice
-
-Le test E2E `e2e/session.spec.ts` lance la session dans Chromium avec un flux micro simulé :
-
-```bash
-npx playwright install chromium   # avec --with-deps sur une machine nue
-npm run test:e2e
-```
-
-- `scripts/generate-e2e-fixture.mjs` génère `e2e/fixtures/au-clair-de-la-lune-voix-factice.wav`
-  (WAV PCM mono 48 kHz 16 bits, silence de 3 s pour le compte à rebours puis les 44 notes de la
-  démo, 48,5 s). `npm run generate:e2e-fixture` le régénère ; un test Vitest vérifie qu’il est
-  déterministe et identique au fichier versionné.
-- Chromium est lancé avec `--use-fake-ui-for-media-stream`, `--use-fake-device-for-media-stream`
-  et `--use-file-for-fake-audio-capture=<fixture>`, un viewport 1280×900 à DPR 2.
-- Le test attend les attributs `data-*` (jamais les pixels) : `data-session-status`,
-  `data-target-midi`, `data-voice-midi`, `data-justesse-state`, `data-voice-points`,
-  `data-voice-points-drawn`, `data-notes-drawn`, `data-pitch-dpr`. Il vérifie les premières notes
-  (Do4, Ré4, Mi4, Ré4), la détection de la voix, la justesse « juste », la trace dessinée et
-  l’arrêt/pause. Il a passé trois fois consécutivement (`--repeat-each=3`) sur Chromium 161.
-- `e2e/session-quality.spec.ts` vérifie en plus la mise en page à 1024 px, le zoom texte 200 %,
-  les contrastes calculés et `prefers-reduced-motion`.
-- `e2e/pwa-offline.spec.ts` vérifie le manifeste, le précache explicite (coque et démo, sans audio
-  importé), puis recharge l’accueil et lance la démo en session avec le réseau coupé.
-
-## Stockage local
-
-- Base IndexedDB `karascope`, version 2 : store `songs` (métadonnées, partition, LRC) et store
-  `songFiles` (Blob audio). La migration depuis la version 1 (audio inline) est automatique.
-- Erreurs typées (`SongNotFoundError`, `SongAlreadyExistsError`, `StorageQuotaError`,
-  `StorageUnavailableError`, `StorageCorruptionError`) avec messages français prêts à afficher.
-- Préférences dans `localStorage`, isolées par appareil, avec valeurs par défaut en cas de stockage
-  vide ou corrompu. Les modifications émettent un événement local et `storage` pour s’appliquer
-  immédiatement dans l’onglet courant et les autres onglets.
-- État d’onboarding dans `karascope.onboarding.v1` (`onboardingDone`, `version`, `micDenied`) ;
-  une version différente du parcours le rouvre.
-- La suppression d’une chanson efface dans une même transaction IndexedDB métadonnées, partition,
-  LRC et blob audio. La page **Stockage** affiche les tailles, les orphelins et permet leur
-  nettoyage sans toucher aux chansons valides.
-
-## Bibliothèque, import, onboarding et PWA
-
-- **Accueil** : la démo « Au clair de la lune » est épinglée ; les chansons importées sont triées
-  par date d’ajout décroissante. « Chanter » ouvre `/session?song=<id>` et la durée affichée vient
-  du chart. La suppression demande confirmation.
-- **Import** (`/import`) : dépôt ou sélection d’un audio MP3/WAV/OGG décodé (taille limitée), LRC
-  optionnel validé par rapport à la durée, `chart.json` obligatoire validé par le schéma, résumé
-  avant enregistrement. Rien n’est écrit dans IndexedDB avant la validation finale ; l’annulation
-  ne laisse aucun blob orphelin. Le MIDI optionnel de la mélodie est lu avec `@tonejs/midi`
-  (MIT) : pistes hors percussion, mélodie présélectionnée par défaut, tempos, offset et aperçu ;
-  il doit suivre le rythme de l’enregistrement.
-- **Onboarding** (`/bienvenue`) : affiché au premier lancement avant l’accueil ; étapes casque,
-  micro (démarrage explicite, refus mémorisé) et latence (calibration interactive ou réglage
-  manuel). Chaque étape peut être passée ; « Revoir l’installation » est dans les Réglages.
-- **PWA** : le service worker `sw.js` est généré au build par un plugin Vite (`apply: 'build'`),
-  jamais enregistré en développement. Il précache explicitement la coque et la démo à partir des
-  fichiers du build, ne met jamais en cache les audios importés ni les blobs, n’intercepte pas
-  les requêtes non GET et supprime les anciens caches `karascope-precache-*` à l’activation. Une
-  nouvelle version installée affiche une invitation non bloquante à recharger.
-
-## Intégration continue
-
-Le workflow `.github/workflows/ci.yml` s’exécute sur chaque `push` et `pull_request` : `npm ci`,
-`typecheck`, `lint`, `format:check`, tests, build et tests E2E Playwright sur Chromium, avec cache
-npm fondé sur `package-lock.json`. Aucun secret n’est requis et aucun déploiement n’est déclenché.
+- [`docs/chart-format.md`](docs/chart-format.md) — format `chart.json` et LRC, exemples et erreurs.
+- [`docs/test-matrix-v1.md`](docs/test-matrix-v1.md) — matrice de tests manuels, protocole
+  d’alignement et checklist de publication v1.0.
+- [`docs/publication-v1.md`](docs/publication-v1.md) — build statique, base, hébergement, HTTPS,
+  PWA, contrôles de release et limites.
+- [`docs/safari-compatibilite.md`](docs/safari-compatibilite.md) — compatibilité Safari/iOS
+  attendue et non validée.
+- [`docs/mobile-performance.md`](docs/mobile-performance.md) — mesures mobile émulées et limites.
+- [`docs/session-performance.md`](docs/session-performance.md) — profilage desktop Chromium.
+- [`docs/session-accessibility.md`](docs/session-accessibility.md) — audit d’accessibilité.
+- [`docs/audio-limites.md`](docs/audio-limites.md) — moteur audio, détection et latence.
+- [`docs/session-limites.md`](docs/session-limites.md) — cas limites et procédures manuelles.
+- [`docs/bibliotheque-import-limites.md`](docs/bibliotheque-import-limites.md) — import, stockage,
+  PWA et limites associées.
+- [`docs/research/crepe-wasm-onnx.md`](docs/research/crepe-wasm-onnx.md) — étude CREPE (no-go).
+- [`CHANGELOG.md`](CHANGELOG.md) — historique des versions.
