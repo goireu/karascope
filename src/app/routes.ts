@@ -15,6 +15,7 @@ const PAGE_TITLES: Record<string, string> = {
   '/session': 'Session de chant',
   '/import': 'Importer une chanson',
   '/reglages': 'Réglages',
+  '/stockage': 'Stockage',
   '/bienvenue': 'Installation',
   '/tuner': 'Tuner',
 };

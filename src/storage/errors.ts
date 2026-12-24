@@ -49,7 +49,7 @@ export class StorageQuotaError extends KarascopeStorageError {
   constructor(options?: { cause?: unknown }) {
     super(
       'STORAGE_QUOTA_EXCEEDED',
-      "L'espace de stockage du navigateur est plein. Supprimez une chanson pour libérer de la place, puis réessayez.",
+      "L'espace de stockage du navigateur est plein. Supprimez une chanson importée ou nettoyez les fichiers orphelins dans « Gérer le stockage » pour libérer de la place, puis réessayez.",
       options,
     );
     this.name = 'StorageQuotaError';

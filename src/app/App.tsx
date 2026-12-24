@@ -8,6 +8,7 @@ import { NotFoundPage } from './pages/NotFoundPage';
 import { OnboardingPage } from './pages/OnboardingPage';
 import { SessionPage } from './pages/SessionPage';
 import { SettingsPage } from './pages/SettingsPage';
+import { StoragePage } from './pages/StoragePage';
 import { TunerPage } from './pages/TunerPage';
 
 function HomeRoute() {
@@ -28,6 +29,7 @@ export function AppRoutes() {
           <Route path="session" element={<SessionPage />} />
           <Route path="import" element={<ImportPage />} />
           <Route path="reglages" element={<SettingsPage />} />
+          <Route path="stockage" element={<StoragePage />} />
           <Route path="tuner" element={<TunerPage />} />
           <Route path="*" element={<NotFoundPage />} />
         </Route>

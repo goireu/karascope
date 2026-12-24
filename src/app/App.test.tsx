@@ -54,6 +54,11 @@ describe('App — fumée et routes', () => {
       title: 'Réglages — Karascope',
     },
     {
+      path: '/stockage',
+      heading: 'Stockage',
+      title: 'Stockage — Karascope',
+    },
+    {
       path: '/tuner',
       heading: 'Tuner',
       title: 'Tuner — Karascope',

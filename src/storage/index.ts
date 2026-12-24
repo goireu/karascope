@@ -20,7 +20,7 @@ export {
   SONG_FILES_STORE,
   SONGS_STORE,
 } from './songStorage';
-export type { SongStorage, SongStorageOptions } from './songStorage';
+export type { OrphanSongFile, SongStorage, SongStorageOptions } from './songStorage';
 export {
   DEFAULT_PREFERENCES,
   DEVICE_ID_STORAGE_KEY,

@@ -2485,3 +2485,115 @@
   align-items: center;
   gap: var(--space-2);
 }
+
+/* Gestion détaillée du stockage ------------------------------------------- */
+.storage-page {
+  display: grid;
+  gap: var(--space-5);
+}
+
+.storage-status {
+  margin: 0;
+  border-left-color: var(--color-success);
+  background: var(--color-success-soft);
+}
+
+.storage-overview {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.storage-quota-warning {
+  margin: 0;
+}
+
+.storage-table-wrap {
+  overflow-x: auto;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+}
+
+.storage-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--text-sm);
+}
+
+.storage-table th,
+.storage-table td {
+  padding: var(--space-3) var(--space-4);
+  border-bottom: 1px solid var(--color-border);
+  text-align: left;
+  vertical-align: middle;
+}
+
+.storage-table th {
+  color: var(--color-text-muted);
+  font-size: var(--text-xs);
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  background: rgba(13, 20, 38, 0.65);
+}
+
+.storage-table tbody tr:last-child td {
+  border-bottom: none;
+}
+
+.storage-song-name {
+  display: grid;
+  gap: 0.15rem;
+}
+
+.storage-song-artist {
+  color: var(--color-text-muted);
+  font-size: var(--text-xs);
+}
+
+.storage-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+
+.storage-size {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+}
+
+.storage-fixed {
+  color: var(--color-text-muted);
+  font-size: var(--text-xs);
+}
+
+.storage-row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.orphan-list {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.orphan-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: rgba(8, 13, 26, 0.45);
+  font-size: var(--text-sm);
+}
+
+.storage-orphan-actions {
+  margin-top: var(--space-2);
+}

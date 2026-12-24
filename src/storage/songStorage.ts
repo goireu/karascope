@@ -57,6 +57,12 @@ export interface SongStorageOptions {
   now?: () => Date;
 }
 
+export interface OrphanSongFile {
+  songId: string;
+  size: number;
+  mimeType: string;
+}
+
 export interface SongStorage {
   readonly databaseName: string;
   createSong(draft: SongDraft): Promise<Song>;
@@ -64,6 +70,13 @@ export interface SongStorage {
   listSongs(): Promise<SongSummary[]>;
   updateSong(id: string, patch: SongPatch): Promise<Song>;
   deleteSong(id: string): Promise<void>;
+  /** Liste les blobs audio présents sans enregistrement de chanson correspondant. */
+  listOrphanFiles(): Promise<OrphanSongFile[]>;
+  /**
+   * Supprime uniquement les blobs orphelins demandés : un blob dont la chanson
+   * existe encore n'est jamais supprimé. Retourne le nombre de fichiers effacés.
+   */
+  deleteOrphanFiles(songIds: readonly string[]): Promise<number>;
   close(): void;
 }
 
@@ -506,6 +519,87 @@ export async function openSongStorage(options: SongStorageOptions = {}): Promise
               requestToPromise(songs.delete(id)),
               requestToPromise(files.delete(id)),
             ]);
+          },
+        );
+      } catch (error) {
+        if (error instanceof KarascopeStorageError) throw error;
+        if (isQuotaExceededError(error)) throw new StorageQuotaError({ cause: error });
+        throw mapStorageError(error);
+      }
+    },
+
+    async listOrphanFiles(): Promise<OrphanSongFile[]> {
+      try {
+        return await runTransaction(
+          db,
+          [SONGS_STORE, SONG_FILES_STORE],
+          'readonly',
+          async (transaction) => {
+            const songs = transaction.objectStore(SONGS_STORE);
+            const files = transaction.objectStore(SONG_FILES_STORE);
+            const [songKeys, fileRecords] = await Promise.all([
+              requestToPromise(songs.getAllKeys()),
+              requestToPromise(files.getAll() as IDBRequest<StoredSongFile[]>),
+            ]);
+            const songIds = new Set(songKeys.map((key) => String(key)));
+            return fileRecords
+              .filter((file) => !songIds.has(file.songId))
+              .map((file): OrphanSongFile => {
+                const audio = file.audio as Blob | undefined;
+                return {
+                  songId: file.songId,
+                  size:
+                    audio && typeof audio.size === 'number' && Number.isFinite(audio.size)
+                      ? audio.size
+                      : 0,
+                  mimeType:
+                    audio && typeof audio.type === 'string' && audio.type.length > 0
+                      ? audio.type
+                      : 'application/octet-stream',
+                };
+              })
+              .sort((a, b) => a.songId.localeCompare(b.songId));
+          },
+        );
+      } catch (error) {
+        if (error instanceof KarascopeStorageError) throw error;
+        throw mapStorageError(error);
+      }
+    },
+
+    async deleteOrphanFiles(songIds: readonly string[]): Promise<number> {
+      const requested = Array.from(
+        new Set(
+          (Array.isArray(songIds) ? songIds : [])
+            .filter((id): id is string => typeof id === 'string')
+            .map((id) => id.trim())
+            .filter((id) => id.length > 0),
+        ),
+      );
+      if (requested.length === 0) return 0;
+      try {
+        return await runTransaction(
+          db,
+          [SONGS_STORE, SONG_FILES_STORE],
+          'readwrite',
+          async (transaction) => {
+            const songs = transaction.objectStore(SONGS_STORE);
+            const files = transaction.objectStore(SONG_FILES_STORE);
+            let deleted = 0;
+            for (const id of requested) {
+              const song = await requestToPromise(
+                songs.get(id) as IDBRequest<StoredSong | undefined>,
+              );
+              // Sécurité : ne jamais supprimer le blob d'une chanson encore valide.
+              if (song) continue;
+              const file = await requestToPromise(
+                files.get(id) as IDBRequest<StoredSongFile | undefined>,
+              );
+              if (!file) continue;
+              await requestToPromise(files.delete(id));
+              deleted += 1;
+            }
+            return deleted;
           },
         );
       } catch (error) {

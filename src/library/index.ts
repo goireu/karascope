@@ -13,3 +13,11 @@ export {
   measureStorageUsage,
 } from '../storage/storageUsage';
 export type { StorageManagerLike, StorageUsage } from '../storage/storageUsage';
+export {
+  cleanupOrphanFiles,
+  isQuotaStorageError,
+  loadStorageOverview,
+  removeStoredSong,
+  storageErrorMessage,
+} from './storageManagement';
+export type { StorageManagementOptions, StorageOverview } from './storageManagement';

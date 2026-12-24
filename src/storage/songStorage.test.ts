@@ -481,3 +481,80 @@ describe('openSongStorage — démo réelle', () => {
     });
   });
 });
+
+describe('openSongStorage — suppression complète et orphelins (#42)', () => {
+  it('supprime métadonnées, audio, LRC et partition dans la même transaction', async () => {
+    const databaseName = nextDatabaseName('suppression-complete');
+    const storage = await openTestStorage({ databaseName });
+    await storage.createSong(makeDraft());
+
+    const before = await openRawDatabase(databaseName);
+    const beforeSongs = await rawRequest(
+      before.transaction(SONGS_STORE, 'readonly').objectStore(SONGS_STORE).getAll(),
+    );
+    const beforeFiles = await rawRequest(
+      before.transaction(SONG_FILES_STORE, 'readonly').objectStore(SONG_FILES_STORE).getAll(),
+    );
+    before.close();
+    expect(beforeSongs).toHaveLength(1);
+    expect(beforeFiles).toHaveLength(1);
+    expect((beforeSongs[0] as { lrcText?: string }).lrcText).toBeTruthy();
+    expect((beforeSongs[0] as { chart?: unknown }).chart).toBeTruthy();
+
+    await storage.deleteSong('chanson-1');
+
+    const after = await openRawDatabase(databaseName);
+    const afterSongs = await rawRequest(
+      after.transaction(SONGS_STORE, 'readonly').objectStore(SONGS_STORE).getAll(),
+    );
+    const afterFiles = await rawRequest(
+      after.transaction(SONG_FILES_STORE, 'readonly').objectStore(SONG_FILES_STORE).getAll(),
+    );
+    after.close();
+    expect(afterSongs).toEqual([]);
+    expect(afterFiles).toEqual([]);
+    expect(await storage.listSongs()).toEqual([]);
+  });
+
+  it('liste puis supprime les blobs orphelins sans toucher aux chansons valides', async () => {
+    const databaseName = nextDatabaseName('orphelins');
+    const storage = await openTestStorage({ databaseName });
+    await storage.createSong(
+      makeDraft({ chart: { ...validChart, id: 'valide', title: 'Chanson valide' } }),
+    );
+
+    const orphanAudio = new Blob(['audio-orphelin-plus-long'], { type: 'audio/ogg' });
+    const raw = await openRawDatabase(databaseName);
+    const transaction = raw.transaction(SONG_FILES_STORE, 'readwrite');
+    transaction.objectStore(SONG_FILES_STORE).put({ songId: 'orphelin-1', audio: orphanAudio });
+    await waitTransaction(transaction);
+    raw.close();
+
+    const orphans = await storage.listOrphanFiles();
+    expect(orphans).toEqual([
+      { songId: 'orphelin-1', size: orphanAudio.size, mimeType: 'audio/ogg' },
+    ]);
+
+    const deleted = await storage.deleteOrphanFiles([
+      'orphelin-1',
+      'valide',
+      'inconnu',
+      'orphelin-1',
+    ]);
+    expect(deleted).toBe(1);
+    expect(await storage.listOrphanFiles()).toEqual([]);
+    expect(await storage.deleteOrphanFiles([])).toBe(0);
+
+    const valid = await storage.getSong('valide');
+    expect(valid.title).toBe('Chanson valide');
+    expect(valid.lrcText).toBeTruthy();
+    expect(await storage.listSongs()).toHaveLength(1);
+
+    const check = await openRawDatabase(databaseName);
+    const fileKeys = await rawRequest(
+      check.transaction(SONG_FILES_STORE, 'readonly').objectStore(SONG_FILES_STORE).getAllKeys(),
+    );
+    check.close();
+    expect(fileKeys).toEqual(['valide']);
+  });
+});
