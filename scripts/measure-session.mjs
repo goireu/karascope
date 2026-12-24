@@ -2,11 +2,14 @@
 /**
  * Mesure la fluidité de l'écran Session dans Chromium avec le micro factice (#33).
  * Prérequis : `npm run build` et `npx playwright install chromium`.
- * Usage : npm run measure:session [-- --readings=3 --output=docs/session-performance.json]
+ * Usage : npm run measure:session [-- --readings=3 --output=docs/session-performance.json --profile=desktop]
+ *         npm run measure:session -- --profile=mobile --readings=3 --output=docs/mobile-performance.json
  *
  * Le script démarre un serveur `vite preview` local, joue la démo plusieurs fois
  * avec la fixture E2E, puis consigne fps moyen, p95, pics > 33 ms, tâches longues,
- * mémoire et compteurs de rendu du canvas.
+ * mémoire, batterie (si l'API est exposée) et compteurs de rendu du canvas.
+ * Le profil `mobile` simule un smartphone 390×844 en DPR 3 (vue compacte, DPR
+ * canvas plafonné à 1,5) ; aucune validation sur appareil physique n'est prétendue.
  */
 import { spawn } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
@@ -23,7 +26,12 @@ const args = new Map(
   }),
 );
 const READINGS = Number(args.get('readings') ?? 3);
-const OUTPUT = resolve(ROOT_DIR, args.get('output') ?? 'docs/session-performance.json');
+const PROFILE = args.get('profile') === 'mobile' ? 'mobile' : 'desktop';
+const OUTPUT = resolve(
+  ROOT_DIR,
+  args.get('output') ??
+    (PROFILE === 'mobile' ? 'docs/mobile-performance.json' : 'docs/session-performance.json'),
+);
 const PORT = Number(args.get('port') ?? 4183);
 const URL = `http://127.0.0.1:${PORT}/session`;
 const FIXTURE = join(E2E_FIXTURE_DIR, E2E_FIXTURE_NAME);
@@ -87,6 +95,47 @@ async function waitForStatus(page, status, timeoutMs = 90_000) {
     status,
     { timeout: timeoutMs },
   );
+}
+
+async function readBattery(page) {
+  return page.evaluate(async () => {
+    try {
+      if (!navigator.getBattery) {
+        return { supported: false, reason: 'Battery Status API indisponible dans ce navigateur' };
+      }
+      const battery = await navigator.getBattery();
+      return {
+        supported: true,
+        level: typeof battery.level === 'number' ? battery.level : null,
+        charging: typeof battery.charging === 'boolean' ? battery.charging : null,
+        chargingTimeSeconds:
+          typeof battery.chargingTime === 'number' && Number.isFinite(battery.chargingTime)
+            ? battery.chargingTime
+            : null,
+        dischargingTimeSeconds:
+          typeof battery.dischargingTime === 'number' && Number.isFinite(battery.dischargingTime)
+            ? battery.dischargingTime
+            : null,
+      };
+    } catch (error) {
+      return { supported: false, reason: String(error) };
+    }
+  });
+}
+
+async function readLayout(page) {
+  return page.evaluate(() => {
+    const screen = document.querySelector('[data-testid="session-screen"]');
+    const canvas = document.querySelector('[data-testid="pitch-lane-canvas"]');
+    return {
+      layout: screen?.getAttribute('data-layout') ?? null,
+      laneWindowSeconds: Number(screen?.getAttribute('data-lane-window') ?? 0),
+      laneMaxDpr: Number(screen?.getAttribute('data-lane-max-dpr') ?? 0),
+      canvasDpr: Number(canvas?.getAttribute('data-pitch-dpr') ?? 0),
+      canvasFrameCap: Number(canvas?.getAttribute('data-frame-cap') ?? 0),
+      wakeLock: screen?.getAttribute('data-wake-lock') ?? null,
+    };
+  });
 }
 
 async function beginSampling(page) {
@@ -176,8 +225,10 @@ try {
     ],
   });
   const context = await browser.newContext({
-    viewport: { width: 1280, height: 900 },
-    deviceScaleFactor: 2,
+    viewport: PROFILE === 'mobile' ? { width: 390, height: 844 } : { width: 1280, height: 900 },
+    deviceScaleFactor: PROFILE === 'mobile' ? 3 : 2,
+    isMobile: PROFILE === 'mobile',
+    hasTouch: PROFILE === 'mobile',
     permissions: ['microphone'],
   });
   const page = await context.newPage();
@@ -191,6 +242,8 @@ try {
     );
   });
 
+  const layout = await readLayout(page);
+  const batteryStart = await readBattery(page);
   const readings = [];
   for (let index = 0; index < READINGS; index += 1) {
     if (index === 0) {
@@ -201,12 +254,14 @@ try {
       await waitForStatus(page, 'countdown', 15_000);
     }
     await waitForStatus(page, 'playing', 15_000);
+    const layoutDuringPlayback = await readLayout(page);
     await beginSampling(page);
     await waitForStatus(page, 'ended', 75_000);
     const metrics = await endSampling(page);
     const reading = {
       reading: index + 1,
       ...metrics,
+      layoutDuringPlayback,
       fpsMean: round(metrics.fpsMean),
       frameMsMean: round(metrics.frameMsMean),
       frameMsP95: round(metrics.frameMsP95),
@@ -224,6 +279,7 @@ try {
   }
 
   const errors = await page.evaluate(() => window.__karascopeErrors ?? []);
+  const batteryEnd = await readBattery(page);
   const report = {
     generatedAt: new Date().toISOString(),
     environment: {
@@ -232,9 +288,22 @@ try {
       node: process.version,
       browserVersion: browser.version(),
       userAgent: await page.evaluate(() => navigator.userAgent),
-      viewport: '1280x900',
-      deviceScaleFactor: 2,
-      mode: 'Chromium headless (channel chromium), micro factice WAV 48 kHz',
+      profile: PROFILE,
+      viewport: PROFILE === 'mobile' ? '390x844' : '1280x900',
+      deviceScaleFactor: PROFILE === 'mobile' ? 3 : 2,
+      isMobile: PROFILE === 'mobile',
+      hasTouch: PROFILE === 'mobile',
+      mode:
+        PROFILE === 'mobile'
+          ? 'Chromium headless (channel chromium), émulation smartphone 390x844 DPR 3, micro factice WAV 48 kHz'
+          : 'Chromium headless (channel chromium), micro factice WAV 48 kHz',
+      orientationHint: PROFILE === 'mobile' ? 'aucune (portrait compact, hint attendu)' : null,
+    },
+    layout,
+    battery: {
+      start: batteryStart,
+      end: batteryEnd,
+      note: 'Batterie : API exposée ou non selon la plateforme ; mesure réelle sur Android physique requise pour le critère de rapport.',
     },
     demoDurationSeconds: 45,
     readingsRequested: READINGS,
@@ -256,7 +325,9 @@ try {
   report.totalFramesOver33Percent = round(report.totalFramesOver33Percent, 3);
   mkdirSync(dirname(OUTPUT), { recursive: true });
   writeFileSync(OUTPUT, `${JSON.stringify(report, null, 2)}\n`);
-  console.log(`Rapport écrit dans ${OUTPUT}`);
+  console.log(
+    `Rapport ${PROFILE} écrit dans ${OUTPUT} (layout ${layout.layout}, fenêtre ${layout.laneWindowSeconds} s, DPR canvas ${layout.canvasDpr})`,
+  );
   await context.close();
 } finally {
   if (browser) await browser.close().catch(() => {});

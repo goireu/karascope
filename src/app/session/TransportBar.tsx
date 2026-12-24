@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react';
 import { Link } from 'react-router-dom';
+import { MOBILE_LATENCY_BOUNDS, MOBILE_LATENCY_STEP_MS } from '../../audio/latency';
 import type { OctaveShift } from '../../storage/preferences';
 import type { SessionController, SessionSnapshot } from '../../session/controller';
 import { Button, Select, buttonClassName } from '../../ui';
@@ -10,6 +11,7 @@ import { effectiveShiftLabel, formatTime } from './format';
 export interface TransportBarProps {
   controller: SessionController;
   snapshot: SessionSnapshot;
+  compact?: boolean;
 }
 
 function TransportProgress({
@@ -78,7 +80,7 @@ function mainButtonLabel(snapshot: SessionSnapshot): string {
 }
 
 /** Contrôles de transport, réglages de session et raccourcis clavier documentés. */
-export function TransportBar({ controller, snapshot }: TransportBarProps) {
+export function TransportBar({ controller, snapshot, compact = false }: TransportBarProps) {
   const status = snapshot.status;
   const mainDisabled = status === 'loading' || status === 'error' || snapshot.starting;
   const restartDisabled = status === 'loading' || status === 'error';
@@ -137,6 +139,34 @@ export function TransportBar({ controller, snapshot }: TransportBarProps) {
       </div>
 
       <TransportProgress controller={controller} snapshot={snapshot} />
+
+      {compact ? (
+        <div className="session-latency-compact" data-testid="session-latency-control">
+          <label htmlFor="session-latency-compact" className="session-field__label">
+            Décalage de latence (±{MOBILE_LATENCY_BOUNDS.maxMs} ms)
+          </label>
+          <div className="session-latency-compact__row">
+            <input
+              id="session-latency-compact"
+              className="session-range"
+              type="range"
+              min={MOBILE_LATENCY_BOUNDS.minMs}
+              max={MOBILE_LATENCY_BOUNDS.maxMs}
+              step={MOBILE_LATENCY_STEP_MS}
+              value={snapshot.latencyOffsetMs}
+              aria-valuetext={`${snapshot.latencyOffsetMs} millisecondes`}
+              data-testid="session-latency"
+              onChange={(event) => controller.setLatencyOffsetMs(Number(event.target.value))}
+            />
+            <span className="session-latency-compact__value" data-testid="session-latency-value">
+              {snapshot.latencyOffsetMs} ms
+            </span>
+          </div>
+          <p className="session-latency-compact__hint">
+            Écouteurs filaires conseillés ; le Bluetooth ajoute souvent 150 à 250 ms.
+          </p>
+        </div>
+      ) : null}
 
       <div className="session-settings-row">
         <Select

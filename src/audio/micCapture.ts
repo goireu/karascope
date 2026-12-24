@@ -3,6 +3,12 @@
  * des ressources. Aucun accès au micro n'est demandé avant un appel explicite à `start()`.
  */
 
+import {
+  getAudioContextConstructor,
+  isAudioContextSuspended,
+  resumeAudioContext,
+} from './audioContext';
+
 export type MicrophoneErrorCode =
   | 'INSECURE_CONTEXT'
   | 'UNSUPPORTED'
@@ -12,6 +18,7 @@ export type MicrophoneErrorCode =
   | 'CONSTRAINTS_UNSATISFIED'
   | 'DEVICE_DISCONNECTED'
   | 'AUDIO_CONTEXT_ERROR'
+  | 'AUDIO_INTERRUPTED'
   | 'UNKNOWN';
 
 const ERROR_MESSAGES: Record<MicrophoneErrorCode, string> = {
@@ -30,6 +37,8 @@ const ERROR_MESSAGES: Record<MicrophoneErrorCode, string> = {
     'Le micro a été débranché pendant la capture. Rebranchez-le, puis redémarrez le micro.',
   AUDIO_CONTEXT_ERROR:
     "Le moteur audio du navigateur n'a pas pu démarrer. Rechargez la page, puis réessayez.",
+  AUDIO_INTERRUPTED:
+    "L'audio a été interrompu par le système. Touchez l'écran pour reprendre ou relancez le micro.",
   UNKNOWN: 'Impossible de démarrer le micro pour une raison inconnue. Réessayez.',
 };
 
@@ -71,12 +80,20 @@ export const MICROPHONE_AUDIO_CONSTRAINTS = Object.freeze({
   autoGainControl: false,
 });
 
+export interface PermissionStatusLike {
+  readonly state?: string;
+  addEventListener?(type: 'change', listener: () => void): void;
+  removeEventListener?(type: 'change', listener: () => void): void;
+}
+
 export interface MicrophoneDependencies {
   mediaDevices?: Pick<MediaDevices, 'getUserMedia' | 'enumerateDevices'> &
     Partial<Pick<MediaDevices, 'addEventListener' | 'removeEventListener'>>;
   audioContextFactory?: () => AudioContext;
   isSecureContext?: boolean;
-  permissions?: Pick<Permissions, 'query'>;
+  permissions?: {
+    query(descriptor: { name: PermissionName }): Promise<PermissionStatusLike>;
+  };
 }
 
 /** Calcule la valeur RMS d'un échantillon (0 si aucune valeur exploitable). */
@@ -118,10 +135,7 @@ function defaultIsSecureContext(): boolean {
 }
 
 function defaultAudioContextFactory(): AudioContext {
-  const globalScope = globalThis as typeof globalThis & {
-    webkitAudioContext?: typeof AudioContext;
-  };
-  const Constructor = globalScope.AudioContext ?? globalScope.webkitAudioContext;
+  const Constructor = getAudioContextConstructor();
   if (!Constructor) {
     throw new MicrophoneError('UNSUPPORTED');
   }
@@ -139,6 +153,10 @@ function errorName(error: unknown): string {
     return String((error as { name: unknown }).name);
   }
   return '';
+}
+
+function permissionStateFrom(value: unknown): MicrophonePermissionState {
+  return value === 'granted' || value === 'denied' || value === 'prompt' ? value : 'unknown';
 }
 
 /** Convertit une erreur de `getUserMedia` en `MicrophoneError` française. */
@@ -196,6 +214,10 @@ export class MicrophoneCapture {
   private readonly listeners = new Set<MicrophoneListener>();
   private operationToken = 0;
   private listeningDeviceChange = false;
+  private cleaningUp = false;
+  private contextListener: AudioContext | null = null;
+  private contextStateListener: (() => void) | null = null;
+  private permissionStatus: PermissionStatusLike | null = null;
   private readonly onTrackEnded = (): void => {
     if (this.status !== 'active' && this.status !== 'requesting') return;
     this.error = new MicrophoneError('DEVICE_DISCONNECTED');
@@ -206,6 +228,25 @@ export class MicrophoneCapture {
   };
   private readonly onDeviceChange = (): void => {
     void this.refreshDevices();
+  };
+  private readonly onContextStateChange = (context: AudioContext): void => {
+    if (this.cleaningUp || this.context !== context) return;
+    if (this.status !== 'active' && this.status !== 'requesting') return;
+    const state = context.state;
+    if (state === 'closed') {
+      this.failWhileActive(new MicrophoneError('AUDIO_INTERRUPTED'));
+      return;
+    }
+    if (isAudioContextSuspended(state)) {
+      void resumeAudioContext(context).then((resumed) => {
+        if (!resumed && this.context === context && !this.cleaningUp) {
+          this.failWhileActive(new MicrophoneError('AUDIO_INTERRUPTED'));
+        }
+      });
+    }
+  };
+  private readonly onPermissionChange = (): void => {
+    void this.syncPermissionChange();
   };
 
   private level = 0;
@@ -265,6 +306,22 @@ export class MicrophoneCapture {
     }
   }
 
+  private failWhileActive(error: MicrophoneError): void {
+    if (this.status !== 'active' && this.status !== 'requesting') return;
+    this.error = error;
+    this.status = 'error';
+    this.level = 0;
+    this.emit();
+    void this.cleanupResources();
+  }
+
+  private async syncPermissionChange(): Promise<void> {
+    const state = await this.refreshPermissionState();
+    if (state === 'denied' && (this.status === 'active' || this.status === 'requesting')) {
+      this.failWhileActive(new MicrophoneError('PERMISSION_DENIED'));
+    }
+  }
+
   private async addDeviceChangeListener(): Promise<void> {
     const mediaDevices = this.resolveMediaDevices();
     if (this.listeningDeviceChange || !mediaDevices?.addEventListener) return;
@@ -278,6 +335,62 @@ export class MicrophoneCapture {
     this.listeningDeviceChange = false;
   }
 
+  private async addPermissionChangeListener(): Promise<void> {
+    const permissions = this.dependencies.permissions;
+    if (this.permissionStatus || !permissions?.query) return;
+    try {
+      const result = await permissions.query({ name: 'microphone' as PermissionName });
+      if (this.cleaningUp || !this.context) return;
+      this.permissionStatus = result;
+      result.addEventListener?.('change', this.onPermissionChange);
+    } catch {
+      this.permissionStatus = null;
+    }
+  }
+
+  private removePermissionChangeListener(): void {
+    const status = this.permissionStatus;
+    this.permissionStatus = null;
+    if (!status) return;
+    try {
+      status.removeEventListener?.('change', this.onPermissionChange);
+    } catch {
+      // API Permissions partiellement implémentée.
+    }
+  }
+
+  private addContextStateListener(context: AudioContext): void {
+    this.removeContextStateListener();
+    try {
+      const target = context as AudioContext & {
+        addEventListener?: (type: string, listener: () => void) => void;
+        removeEventListener?: (type: string, listener: () => void) => void;
+      };
+      const listener = () => this.onContextStateChange(context);
+      target.addEventListener?.('statechange', listener);
+      this.contextListener = context;
+      this.contextStateListener = listener;
+    } catch {
+      // Certains contextes simulés n'exposent pas d'écouteur d'événements.
+    }
+  }
+
+  private removeContextStateListener(): void {
+    const context = this.contextListener;
+    const listener = this.contextStateListener;
+    this.contextListener = null;
+    this.contextStateListener = null;
+    if (!context || !listener) return;
+    try {
+      const target = context as AudioContext & {
+        removeEventListener?: (type: string, listener: () => void) => void;
+      };
+      target.removeEventListener?.('statechange', listener);
+    } catch {
+      // Déjà libéré.
+    }
+  }
+
   /** Interroge l'API Permissions si elle est disponible, sans jamais lever d'exception. */
   async refreshPermissionState(): Promise<MicrophonePermissionState> {
     const permissions = this.dependencies.permissions;
@@ -287,9 +400,7 @@ export class MicrophoneCapture {
     }
     try {
       const result = await permissions.query({ name: 'microphone' as PermissionName });
-      const state = result.state;
-      this.permission =
-        state === 'granted' || state === 'denied' || state === 'prompt' ? state : 'unknown';
+      this.permission = permissionStateFrom(result.state);
     } catch {
       this.permission = 'unknown';
     }
@@ -342,7 +453,14 @@ export class MicrophoneCapture {
 
     let acquiredStream: MediaStream | null = null;
     try {
-      this.addDeviceChangeListener();
+      await this.addDeviceChangeListener();
+      // Safari desktop/iOS : créer et reprendre le contexte pendant le geste utilisateur,
+      // avant d'attendre l'autorisation du micro.
+      const context = this.resolveAudioContext();
+      this.context = context;
+      this.addContextStateListener(context);
+      void resumeAudioContext(context);
+      void this.addPermissionChangeListener();
       const audioConstraints: MediaTrackConstraints = {
         ...MICROPHONE_AUDIO_CONSTRAINTS,
         ...(deviceId ? { deviceId: { exact: deviceId } } : {}),
@@ -375,11 +493,12 @@ export class MicrophoneCapture {
       this.tracks = stream.getTracks();
       track.addEventListener?.('ended', this.onTrackEnded);
 
-      const context = this.resolveAudioContext();
-      this.context = context;
       try {
-        if (context.state === 'suspended' && typeof context.resume === 'function') {
-          await context.resume();
+        if (isAudioContextSuspended(context.state)) {
+          const resumed = await resumeAudioContext(context);
+          if (!resumed) {
+            throw new MicrophoneError('AUDIO_INTERRUPTED');
+          }
         }
         const source = context.createMediaStreamSource(stream);
         const analyser = context.createAnalyser();
@@ -451,6 +570,7 @@ export class MicrophoneCapture {
   }
 
   private async cleanupResources(): Promise<void> {
+    this.cleaningUp = true;
     const tracks = this.tracks;
     const stream = this.stream;
     const context = this.context;
@@ -466,6 +586,8 @@ export class MicrophoneCapture {
     this.deviceId = null;
     this.level = 0;
     this.removeDeviceChangeListener();
+    this.removePermissionChangeListener();
+    this.removeContextStateListener();
 
     for (const track of tracks) {
       try {
@@ -500,6 +622,7 @@ export class MicrophoneCapture {
         // Le contexte est peut-être déjà fermé.
       }
     }
+    this.cleaningUp = false;
   }
 
   /** Arrête toutes les pistes, libère l'AudioContext et remet le niveau à zéro. */

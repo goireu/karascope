@@ -2635,3 +2635,386 @@
     width: calc(100% - 2 * var(--space-3));
   }
 }
+
+/* Coque : zones sûres (encoches, barres système) -------------------------- */
+.app-shell {
+  padding-right: var(--safe-right);
+  padding-left: var(--safe-left);
+}
+
+.app-header__inner {
+  padding-top: calc(var(--space-3) + var(--safe-top));
+}
+
+.app-footer__inner {
+  padding-bottom: calc(var(--space-5) + var(--safe-bottom));
+}
+
+/* Vue compacte smartphone (< 768 px ou paysage de téléphone) -------------- */
+.app-shell[data-layout='compact'] .app-main {
+  padding: var(--space-3) var(--space-3) calc(var(--space-8) + var(--safe-bottom));
+}
+
+.app-shell[data-layout='compact'] .app-nav__link,
+.app-shell[data-layout='compact'] .brand {
+  min-height: 44px;
+}
+
+.session-screen--compact {
+  gap: var(--space-3);
+}
+
+.session-screen--compact .session-head {
+  display: none;
+}
+
+.session-screen--compact .session-song {
+  padding: var(--space-3);
+  gap: var(--space-2);
+}
+
+.session-screen--compact .session-song .eyebrow {
+  display: none;
+}
+
+.session-screen--compact .session-song h2 {
+  font-size: 1.1rem;
+}
+
+.session-screen--compact .session-song__meta {
+  font-size: var(--text-xs);
+}
+
+.session-screen--compact .panel {
+  padding: var(--space-3);
+  gap: var(--space-3);
+}
+
+.session-screen--compact .panel__header h2 {
+  font-size: var(--text-lg);
+}
+
+.session-screen--compact .session-stage {
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+}
+
+.session-screen--compact .session-side {
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+}
+
+.session-screen--compact .session-lane__canvas-wrap {
+  height: min(32vh, 220px);
+  min-height: 150px;
+}
+
+.session-screen--compact .session-lane-panel .panel__hint,
+.session-screen--compact .session-legend {
+  display: none;
+}
+
+.session-screen--compact .session-lyrics__lines {
+  min-height: 0;
+}
+
+.session-screen--compact .session-lyrics__line {
+  font-size: 1.35rem;
+}
+
+.session-screen--compact .session-lyrics__badge {
+  font-size: 0.68rem;
+}
+
+.session-screen--compact .justesse-readouts > div {
+  padding: var(--space-2);
+}
+
+.session-screen--compact .justesse-readouts dd {
+  font-size: clamp(1.8rem, 8vw, 2.5rem);
+  line-height: 1.1;
+}
+
+.session-screen--compact .justesse-gauge__track {
+  height: 24px;
+}
+
+.session-screen--compact .justesse-gauge__zone {
+  top: -2px;
+  bottom: -2px;
+}
+
+.session-screen--compact .justesse-gauge__center {
+  top: -6px;
+  bottom: -6px;
+  width: 3px;
+}
+
+.session-screen--compact .justesse-gauge__needle {
+  top: -10px;
+  bottom: -10px;
+  width: 7px;
+  border-radius: 4px;
+  transform: translateX(-3.5px);
+}
+
+.session-screen--compact .justesse-gauge__scale {
+  font-size: var(--text-sm);
+}
+
+.session-screen--compact .session-justesse__description {
+  display: none;
+}
+
+.session-screen--compact .session-settings-row {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.session-screen--compact .session-transport__shortcuts {
+  display: none;
+}
+
+/* Cibles tactiles ≥ 44 × 44 px en vue compacte */
+.session-screen--compact .ui-button,
+.session-screen--compact .ui-button--sm,
+.session-screen--compact a.ui-button {
+  min-height: 44px;
+  min-width: 44px;
+}
+
+.session-screen--compact .ui-button--sm {
+  padding: 0.5rem 0.9rem;
+}
+
+.session-screen--compact .ui-icon-button {
+  width: 44px;
+  height: 44px;
+}
+
+.session-screen--compact .session-range {
+  min-height: 44px;
+}
+
+.session-screen--compact .session-checkbox {
+  min-height: 44px;
+  align-items: center;
+}
+
+.session-screen--compact .session-checkbox input {
+  flex: 0 0 auto;
+  width: 44px;
+  height: 44px;
+  margin-top: 0;
+}
+
+.session-screen--compact .ui-select {
+  min-height: 48px;
+}
+
+.app-shell[data-layout='compact'] .ui-button,
+.app-shell[data-layout='compact'] .ui-button--sm,
+.app-shell[data-layout='compact'] a.ui-button {
+  min-height: 44px;
+}
+
+/* Paysage de téléphone : couloir et note côte à côte, transport visible */
+@media (orientation: landscape) and (max-height: 480px) {
+  .app-shell[data-layout='compact'] .app-header__inner {
+    min-height: 52px;
+    padding-top: calc(var(--space-2) + var(--safe-top));
+    padding-bottom: var(--space-2);
+  }
+
+  .app-shell[data-layout='compact'] .app-main {
+    padding-top: var(--space-2);
+    padding-bottom: calc(var(--space-3) + var(--safe-bottom));
+  }
+
+  .session-screen--compact {
+    gap: var(--space-2);
+  }
+
+  .session-screen--compact .session-song {
+    display: none;
+  }
+
+  .session-screen--compact .session-stage {
+    grid-template-columns: minmax(0, 1.1fr) minmax(0, 0.9fr);
+    align-items: stretch;
+    gap: var(--space-2);
+  }
+
+  .session-screen--compact .session-lane-panel {
+    padding: var(--space-2);
+  }
+
+  .session-screen--compact .session-lane-panel .panel__header {
+    display: none;
+  }
+
+  .session-screen--compact .session-lane__canvas-wrap {
+    height: 100%;
+    min-height: 130px;
+    max-height: 210px;
+  }
+
+  .session-screen--compact .session-side {
+    gap: var(--space-2);
+  }
+
+  .session-screen--compact .session-lyrics-panel,
+  .session-screen--compact .session-justesse-panel {
+    padding: var(--space-2);
+    gap: var(--space-2);
+  }
+
+  .session-screen--compact .session-lyrics-panel .panel__header,
+  .session-screen--compact .session-justesse-panel .panel__header {
+    display: none;
+  }
+
+  .session-screen--compact .session-lyrics__line {
+    font-size: 1.05rem;
+  }
+
+  .session-screen--compact .session-lyrics__current,
+  .session-screen--compact .session-lyrics__next {
+    padding: var(--space-2);
+  }
+
+  .session-screen--compact .session-lyrics__badge {
+    display: none;
+  }
+
+  .session-screen--compact .justesse-readouts dd {
+    font-size: 1.5rem;
+  }
+
+  .session-screen--compact .session-justesse__tolerance {
+    display: none;
+  }
+
+  .session-screen--compact .session-transport-panel {
+    padding: var(--space-2) var(--space-3);
+  }
+
+  .session-screen--compact .session-transport {
+    gap: var(--space-2);
+  }
+
+  .session-screen--compact .session-transport__top .eyebrow,
+  .session-screen--compact .session-transport__top h2 {
+    display: none;
+  }
+
+  .session-screen--compact .session-settings-row {
+    display: none;
+  }
+}
+
+/* Indication discrète du paysage (vue compacte, sans interrompre la lecture) */
+.session-orientation-hint {
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  border: 1px dashed var(--color-border-strong);
+  border-radius: var(--radius-md);
+  background: var(--color-primary-soft);
+  color: var(--color-text-muted);
+  font-size: var(--text-xs);
+  text-align: center;
+}
+
+/* Latence mobile : curseur dans la session compacte et aide filaire/Bluetooth */
+.session-latency-compact {
+  display: grid;
+  gap: var(--space-1);
+  min-width: 0;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: rgba(13, 20, 38, 0.6);
+}
+
+.session-latency-compact__row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.session-latency-compact__row .session-range {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.session-latency-compact__value {
+  flex: 0 0 auto;
+  min-width: 4.5ch;
+  color: var(--color-text);
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  font-weight: 700;
+  text-align: end;
+}
+
+.session-latency-compact__hint {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: var(--text-xs);
+}
+
+.latency-help {
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: rgba(13, 20, 38, 0.45);
+}
+
+.latency-help .panel__hint {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  margin: 0;
+}
+
+.latency-help .panel__hint svg {
+  flex: 0 0 auto;
+  margin-top: 2px;
+}
+
+.latency-protocol {
+  display: grid;
+  gap: var(--space-1);
+  margin: 0;
+  padding-left: 1.25rem;
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+}
+
+.latency-protocol strong {
+  color: var(--color-text);
+}
+
+/* Encart de compatibilité navigateur (#47) */
+.capability-notice {
+  margin: 0;
+  display: grid;
+  gap: var(--space-2);
+  border-left-color: var(--color-warning);
+  background: var(--color-warning-soft);
+}
+
+.capability-notice p {
+  margin: 0;
+}
+
+.capability-notice ul {
+  margin: 0;
+  padding-left: 1.25rem;
+  display: grid;
+  gap: var(--space-1);
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+}

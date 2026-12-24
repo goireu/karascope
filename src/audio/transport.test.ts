@@ -325,6 +325,23 @@ describe('AudioTransport — lecture, pause, reprise et position', () => {
     expect(listener).not.toHaveBeenCalled();
   });
 
+  it('débloque le contexte sur geste utilisateur et gère l’état interrompu de Safari', async () => {
+    const { context, transport } = await loadedTransport(5);
+    context.state = 'suspended';
+    expect(await transport.unlock()).toBe(true);
+    expect(context.resume).toHaveBeenCalledTimes(1);
+    expect(transport.getState()).toBe('ready');
+
+    context.state = 'interrupted';
+    await transport.play();
+    expect(context.resume).toHaveBeenCalledTimes(2);
+    expect(transport.getState()).toBe('playing');
+
+    context.state = 'interrupted';
+    context.resume.mockRejectedValueOnce(new Error('geste requis'));
+    expect(await transport.unlock()).toBe(false);
+  });
+
   it('reprend la lecture après une suspension du contexte et gère son échec', async () => {
     const { context, transport } = await loadedTransport(5);
     context.state = 'suspended';

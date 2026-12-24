@@ -1,12 +1,17 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
+  DESKTOP_LATENCY_BOUNDS,
+  DESKTOP_LATENCY_STEP_MS,
+  MOBILE_LATENCY_BOUNDS,
+  MOBILE_LATENCY_STEP_MS,
   listAudioInputDevices,
   loadLatencyOffsetMs,
   saveLatencyOffsetMs,
   type AudioInputDeviceInfo,
   type ListInputDevicesOptions,
 } from '../../audio';
+import { useCompactSessionLayout } from '../session/useCompactLayout';
 import {
   clearLocalData,
   loadPreferences,
@@ -55,8 +60,11 @@ function formatPercent(value: number): string {
 }
 
 export function SettingsPage({ enumerateDevices, clearData }: SettingsPageProps = {}) {
+  const compactLayout = useCompactSessionLayout();
+  const latencyBounds = compactLayout ? MOBILE_LATENCY_BOUNDS : DESKTOP_LATENCY_BOUNDS;
+  const latencyStep = compactLayout ? MOBILE_LATENCY_STEP_MS : DESKTOP_LATENCY_STEP_MS;
   const [preferences, setPreferences] = useState<Preferences>(() => loadPreferences());
-  const initialLatency = loadLatencyOffsetMs();
+  const initialLatency = loadLatencyOffsetMs({ bounds: latencyBounds });
   const [latencyDraft, setLatencyDraft] = useState(() => String(initialLatency));
   const [latencySaved, setLatencySaved] = useState(() => initialLatency);
   const [sensitivityDraft, setSensitivityDraft] = useState(() =>
@@ -104,7 +112,7 @@ export function SettingsPage({ enumerateDevices, clearData }: SettingsPageProps 
 
   const reloadLocalFields = () => {
     const next = loadPreferences();
-    const latency = loadLatencyOffsetMs();
+    const latency = loadLatencyOffsetMs({ bounds: latencyBounds });
     setPreferences(next);
     setLatencySaved(latency);
     setLatencyDraft(String(latency));
@@ -256,9 +264,9 @@ export function SettingsPage({ enumerateDevices, clearData }: SettingsPageProps 
               label="Décalage de latence"
               type="number"
               inputMode="numeric"
-              min={-300}
-              max={300}
-              step={5}
+              min={latencyBounds.minMs}
+              max={latencyBounds.maxMs}
+              step={latencyStep}
               value={latencyDraft}
               onChange={(event) => {
                 const raw = event.target.value;
@@ -267,7 +275,7 @@ export function SettingsPage({ enumerateDevices, clearData }: SettingsPageProps 
                 const parsed = Number(raw);
                 if (!Number.isFinite(parsed)) return;
                 try {
-                  const saved = saveLatencyOffsetMs(parsed);
+                  const saved = saveLatencyOffsetMs(parsed, { bounds: latencyBounds });
                   setLatencySaved(saved);
                   setPreferences((current) => ({ ...current, latencyOffsetMs: saved }));
                   setFieldError('latency', null);
@@ -282,7 +290,7 @@ export function SettingsPage({ enumerateDevices, clearData }: SettingsPageProps 
                   return;
                 }
                 try {
-                  const saved = saveLatencyOffsetMs(parsed);
+                  const saved = saveLatencyOffsetMs(parsed, { bounds: latencyBounds });
                   setLatencySaved(saved);
                   setLatencyDraft(String(saved));
                   setPreferences((current) => ({ ...current, latencyOffsetMs: saved }));
@@ -292,8 +300,55 @@ export function SettingsPage({ enumerateDevices, clearData }: SettingsPageProps 
                 }
               }}
               error={errors.latency}
-              hint={`Enregistré sur cet appareil : ${latencySaved} ms. Entre −300 et +300 ms ; un offset positif avance la voix.`}
+              hint={`Enregistré sur cet appareil : ${latencySaved} ms. Entre ${latencyBounds.minMs} et +${latencyBounds.maxMs} ms (pas de ${latencyStep} ms) ; un offset positif avance la voix.`}
             />
+            <Field
+              id="latency-offset-slider"
+              label="Curseur de décalage de latence"
+              type="range"
+              min={latencyBounds.minMs}
+              max={latencyBounds.maxMs}
+              step={latencyStep}
+              value={latencySaved}
+              onChange={(event) => {
+                const parsed = Number(event.target.value);
+                if (!Number.isFinite(parsed)) return;
+                try {
+                  const saved = saveLatencyOffsetMs(parsed, { bounds: latencyBounds });
+                  setLatencySaved(saved);
+                  setLatencyDraft(String(saved));
+                  setPreferences((current) => ({ ...current, latencyOffsetMs: saved }));
+                  setFieldError('latency', null);
+                } catch (error) {
+                  setFieldError('latency', error);
+                }
+              }}
+              hint={`Valeur appliquée : ${latencySaved} ms. Sur mobile, le curseur va de −400 à +400 ms par pas de 10 ms ; sur ordinateur, de −300 à +300 ms.`}
+              data-testid="settings-latency-slider"
+            />
+            <div className="latency-help" data-testid="latency-help">
+              <p className="panel__hint">
+                <IconInfo size={16} />
+                Privilégiez des écouteurs filaires : les écouteurs Bluetooth ajoutent souvent 150 à
+                250 ms de retard, variable selon le codec et le casque. La compensation reste
+                approximative.
+              </p>
+              <ol className="latency-protocol" data-testid="latency-protocol">
+                <li>
+                  <strong>1. Mesurer :</strong> lancez la calibration guidée dans « Revoir
+                  l’installation » (ou repérez l’écart entre le repère sonore et votre voix en
+                  session).
+                </li>
+                <li>
+                  <strong>2. Appliquer :</strong> reportez la valeur mesurée dans le décalage de
+                  latence ci-dessus ou avec le curseur de la session compacte.
+                </li>
+                <li>
+                  <strong>3. Réécouter :</strong> relancez la lecture et vérifiez que votre voix et
+                  la musique coïncident ; ajustez par pas de 10 ms si nécessaire.
+                </li>
+              </ol>
+            </div>
             <Field
               id="mic-sensitivity"
               label="Sensibilité du micro"

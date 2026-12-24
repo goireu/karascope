@@ -1,3 +1,8 @@
+import {
+  getAudioContextConstructor,
+  isAudioContextSuspended,
+  resumeAudioContext,
+} from './audioContext';
 import workletModuleUrl from './worklet/karascope-worklet.ts?worker&url';
 import type { PitchDetectorOptions, RawPitchFrame } from './pitchDetector';
 import type { PitchWorkletCoreOptions, PitchWorkletFrame } from './pitchWorkletCore';
@@ -12,7 +17,7 @@ export type AudioPipelineErrorCode =
 
 const PIPELINE_ERROR_MESSAGES: Record<AudioPipelineErrorCode, string> = {
   WORKLET_UNSUPPORTED:
-    "La détection de hauteur en temps réel n'est pas prise en charge par ce navigateur (AudioWorklet indisponible). Utilisez un navigateur récent en HTTPS ou sur localhost.",
+    "La détection de hauteur en temps réel n'est pas prise en charge par ce navigateur (AudioWorklet indisponible). Utilisez un navigateur récent (Chrome, Edge, Firefox ou Safari) en HTTPS ou sur localhost.",
   WORKLET_LOAD_FAILED:
     "Le module d'analyse audio n'a pas pu être chargé. Rechargez la page ou vérifiez que les fichiers statiques de l'application sont accessibles.",
   AUDIO_CONTEXT_ERROR:
@@ -107,10 +112,7 @@ function isWorkletFrame(value: unknown): value is AudioPipelineFrame {
 }
 
 function defaultAudioContextFactory(): AudioContext {
-  const globalScope = globalThis as typeof globalThis & {
-    webkitAudioContext?: typeof AudioContext;
-  };
-  const Constructor = globalScope.AudioContext ?? globalScope.webkitAudioContext;
+  const Constructor = getAudioContextConstructor();
   if (!Constructor) throw new AudioPipelineError('AUDIO_CONTEXT_ERROR');
   return new Constructor();
 }
@@ -201,6 +203,12 @@ export class AudioWorkletPipeline {
         ownsContext = true;
       }
 
+      if (isAudioContextSuspended(context.state)) {
+        const resumed = await resumeAudioContext(context);
+        if (!resumed) {
+          throw new AudioPipelineError('AUDIO_CONTEXT_ERROR');
+        }
+      }
       const audioWorklet = context.audioWorklet;
       if (!audioWorklet || typeof audioWorklet.addModule !== 'function') {
         throw new AudioPipelineError('WORKLET_UNSUPPORTED');

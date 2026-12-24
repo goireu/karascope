@@ -60,6 +60,7 @@ class FakeTransport implements SessionTransportLike {
   pauseCalls = 0;
   seekCalls: number[] = [];
   disposeCalls = 0;
+  unlockCalls = 0;
   volume = 0.8;
   volumeCalls: number[] = [];
 
@@ -68,6 +69,11 @@ class FakeTransport implements SessionTransportLike {
     this.volumeCalls.push(value);
   }
   private listeners = new Set<(event: { type: string; snapshot?: TransportSnapshot }) => void>();
+
+  async unlock(): Promise<boolean> {
+    this.unlockCalls += 1;
+    return true;
+  }
 
   async load(data: ArrayBuffer): Promise<void> {
     this.loadedBytes = data;
@@ -548,6 +554,28 @@ describe('SessionController — chargement et machine à états', () => {
     await vi.advanceTimersByTimeAsync(2000);
     expect(env.controller.getSnapshot().status).toBe('playing');
     await env.controller.dispose();
+  });
+});
+
+describe('SessionController — déverrouillage audio Safari (#47)', () => {
+  it('débloque le transport avant le démarrage et sur demande de l’interface', async () => {
+    const env = createEnv();
+    await env.controller.initialize();
+    expect(env.transport.unlockCalls).toBe(0);
+    expect(await env.controller.unlockAudio()).toBe(true);
+    expect(env.transport.unlockCalls).toBe(1);
+
+    await env.controller.togglePlayPause();
+    expect(env.transport.unlockCalls).toBeGreaterThanOrEqual(2);
+    expect(env.transport.unlockCalls).toBeGreaterThanOrEqual(2);
+  });
+
+  it('absorbe un échec de déverrouillage sans bloquer la session', async () => {
+    const env = createEnv();
+    env.transport.unlock = vi.fn(async () => {
+      throw new Error('geste absent');
+    });
+    expect(await env.controller.unlockAudio()).toBe(false);
   });
 });
 

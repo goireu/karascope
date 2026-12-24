@@ -4,6 +4,12 @@
  * nouvelle source depuis l'offset courant et libère l'ancienne.
  */
 
+import {
+  getAudioContextConstructor,
+  isAudioContextSuspended,
+  resumeAudioContext,
+} from './audioContext';
+
 export type TransportState =
   'idle' | 'loading' | 'ready' | 'playing' | 'paused' | 'ended' | 'error';
 
@@ -84,10 +90,7 @@ export interface AudioTransportOptions {
 }
 
 function defaultAudioContextFactory(): TransportAudioContextLike {
-  const globalScope = globalThis as typeof globalThis & {
-    webkitAudioContext?: typeof AudioContext;
-  };
-  const Constructor = globalScope.AudioContext ?? globalScope.webkitAudioContext;
+  const Constructor = getAudioContextConstructor();
   if (!Constructor) {
     throw new TransportError('AUDIO_CONTEXT_ERROR');
   }
@@ -137,6 +140,15 @@ export class AudioTransport {
 
   getDuration(): number {
     return this.buffer?.duration ?? 0;
+  }
+
+  /**
+   * Débloque le contexte audio sur un geste utilisateur (Safari desktop/iOS).
+   * Peut être appelé avant la lecture, sans changer l'état du transport.
+   */
+  async unlock(): Promise<boolean> {
+    if (!this.context) return false;
+    return resumeAudioContext(this.context);
   }
 
   /** Volume de la musique dans [0, 1] ; s'applique immédiatement si un GainNode existe. */
@@ -311,11 +323,10 @@ export class AudioTransport {
       startOffset = clampPosition(this.offsetSeconds, duration);
     }
 
-    if (this.context.state === 'suspended' && typeof this.context.resume === 'function') {
-      try {
-        await this.context.resume();
-      } catch (error) {
-        const contextError = new TransportError('AUDIO_CONTEXT_ERROR', undefined, { cause: error });
+    if (isAudioContextSuspended(this.context.state)) {
+      const resumed = await resumeAudioContext(this.context);
+      if (!resumed) {
+        const contextError = new TransportError('AUDIO_CONTEXT_ERROR');
         this.setError(contextError);
         throw contextError;
       }

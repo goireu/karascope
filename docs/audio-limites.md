@@ -75,9 +75,9 @@ assumées de la détection YIN/McLeod.
   dérivée de `AudioContext.currentTime` et ne dérive pas cumulativement. La fin n’est émise qu’une
   fois ; l’arrêt libère la source et les écouteurs.
 - Latence : `baseLatency`, `outputLatency` et `getOutputTimestamp` sont lus s’ils existent, sans
-  erreur s’ils manquent. Le décalage manuel est borné à `[−300, +300] ms` sur ordinateur (bornes
-  `±400 ms` définies pour le mobile, activées dans l’épopée mobile) et arrondi au pas de 5 ms.
-  Un offset positif avance la voix dans le temps de lecture.
+  erreur s’ils manquent. Le décalage manuel est borné à `[−300, +300] ms` par pas de 5 ms sur
+  ordinateur et à `[−400, +400] ms` par pas de 10 ms sur mobile/pointeur grossier (#46), avec
+  bornage selon l’appareil. Un offset positif avance la voix dans le temps de lecture.
 - Le décalage manuel et la sensibilité sont enregistrés dans les préférences par appareil
   (`localStorage`) et restaurés au lancement suivant.
 - Calibration guidée : le service pur planifie les bips, associe les onsets micro et classe le
@@ -88,7 +88,8 @@ assumées de la détection YIN/McLeod.
 - Le Tuner démarre le micro uniquement sur action explicite, l’arrête au démontage de la page et
   vide l’historique à l’arrêt. L’historique SVG conserve au moins cinq secondes de hauteur.
 - Le Tuner et la capture micro ne peuvent pas être validés avec un micro physique ni dans
-  Chrome/Firefox réels dans cet environnement (aucun navigateur installé) ; les tests couvrent le
-  pipeline avec des objets simulés et la structure des options.
+  Chrome/Firefox/Safari réels dans cet environnement (seul Chromium Playwright headless est
+  disponible) ; les tests couvrent le pipeline avec des objets simulés, la structure des options
+  et les correctifs de compatibilité Safari (voir `safari-compatibilite.md`).
 - Aucune donnée audio ne quitte le navigateur : pas de backend, pas de télémétrie, pas de service
   tiers.

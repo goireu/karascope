@@ -319,6 +319,142 @@ describe('capture micro — changement de périphérique et débranchement', () 
     );
   });
 
+  it('crée et reprend l’AudioContext avant getUserMedia pendant le geste utilisateur', async () => {
+    const order: string[] = [];
+    const raw = createAudioContextMock();
+    raw.raw.state = 'suspended';
+    const stream = createStream();
+    const capture = createMicrophoneCapture({
+      mediaDevices: {
+        getUserMedia: vi.fn(async () => {
+          order.push('getUserMedia');
+          raw.raw.state = 'running';
+          return stream.stream;
+        }),
+        enumerateDevices: vi.fn(async () => []),
+      } as never,
+      isSecureContext: true,
+      audioContextFactory: () => {
+        order.push('audioContext');
+        return raw.context;
+      },
+    });
+    await capture.start();
+    expect(order[0]).toBe('audioContext');
+    expect(raw.raw.resume).toHaveBeenCalled();
+    expect(capture.getSnapshot().status).toBe('active');
+    await capture.stop();
+  });
+
+  it('réagit à un changement de permission devenu refusé sans crash', async () => {
+    const raw = createAudioContextMock();
+    const statusListeners = new Set<() => void>();
+    const status = {
+      state: 'granted',
+      addEventListener: vi.fn((_type: string, listener: () => void) =>
+        statusListeners.add(listener),
+      ),
+      removeEventListener: vi.fn((_type: string, listener: () => void) =>
+        statusListeners.delete(listener),
+      ),
+    };
+    const query = vi.fn(async () => status);
+    const stream = createStream();
+    const capture = createMicrophoneCapture({
+      mediaDevices: {
+        getUserMedia: vi.fn(async () => stream.stream),
+        enumerateDevices: vi.fn(async () => []),
+      } as never,
+      isSecureContext: true,
+      audioContextFactory: () => raw.context,
+      permissions: { query } as never,
+    });
+    const listener = vi.fn();
+    capture.subscribe(listener);
+    await capture.start();
+    await vi.waitFor(() => expect(status.addEventListener).toHaveBeenCalled());
+    listener.mockClear();
+    status.state = 'denied';
+    for (const callback of statusListeners) callback();
+    await vi.waitFor(() =>
+      expect(capture.getSnapshot()).toMatchObject({
+        status: 'error',
+        permission: 'denied',
+        error: expect.objectContaining({ code: 'PERMISSION_DENIED' }),
+      }),
+    );
+    expect(capture.getSnapshot().error?.message).toContain('Autorisez le micro');
+    expect(listener).toHaveBeenCalled();
+    expect(stream.tracks[0]?.stop).toHaveBeenCalled();
+  });
+
+  it('gère un AudioContext interrompu par le système sans exception non gérée', async () => {
+    const listeners = new Set<() => void>();
+    const raw = createAudioContextMock();
+    const context = raw.context as unknown as AudioContext & {
+      addEventListener: (type: string, listener: () => void) => void;
+      removeEventListener: (type: string, listener: () => void) => void;
+    };
+    context.addEventListener = vi.fn((_type: string, listener: () => void) =>
+      listeners.add(listener),
+    );
+    context.removeEventListener = vi.fn((_type: string, listener: () => void) =>
+      listeners.delete(listener),
+    );
+    raw.raw.resume.mockRejectedValue(new Error('geste requis'));
+    const stream = createStream();
+    const capture = createMicrophoneCapture({
+      mediaDevices: {
+        getUserMedia: vi.fn(async () => stream.stream),
+        enumerateDevices: vi.fn(async () => []),
+      } as never,
+      isSecureContext: true,
+      audioContextFactory: () => context,
+    });
+    const listener = vi.fn();
+    capture.subscribe(listener);
+    await capture.start();
+    listener.mockClear();
+    raw.raw.state = 'interrupted';
+    expect(() => {
+      for (const callback of listeners) callback();
+    }).not.toThrow();
+    await vi.waitFor(() =>
+      expect(capture.getSnapshot()).toMatchObject({
+        status: 'error',
+        error: expect.objectContaining({ code: 'AUDIO_INTERRUPTED' }),
+      }),
+    );
+    expect(capture.getSnapshot().error?.message).toContain('interrompu');
+    expect(stream.tracks[0]?.stop).toHaveBeenCalled();
+  });
+
+  it('reprend silencieusement un AudioContext momentanément suspendu', async () => {
+    const listeners = new Set<() => void>();
+    const raw = createAudioContextMock();
+    const context = raw.context as unknown as AudioContext & {
+      addEventListener: (type: string, listener: () => void) => void;
+    };
+    context.addEventListener = vi.fn((_type: string, listener: () => void) =>
+      listeners.add(listener),
+    );
+    raw.raw.resume.mockClear();
+    const capture = createMicrophoneCapture({
+      mediaDevices: {
+        getUserMedia: vi.fn(async () => createStream().stream),
+        enumerateDevices: vi.fn(async () => []),
+      } as never,
+      isSecureContext: true,
+      audioContextFactory: () => context,
+    });
+    await capture.start();
+    raw.raw.state = 'suspended';
+    for (const callback of listeners) callback();
+    await vi.waitFor(() => expect(raw.raw.resume).toHaveBeenCalled());
+    expect(capture.getSnapshot().status).toBe('active');
+    await capture.stop();
+  });
+
   it('oublie une autorisation obtenue après un stop pendant l’attente', async () => {
     const { dependencies, mediaDevices } = createHarness();
     const pending = deferred<MediaStream>();

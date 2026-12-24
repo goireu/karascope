@@ -3,6 +3,8 @@ import { Link, useLocation, useNavigate } from 'react-router-dom';
 import {
   createWebAudioCalibrationClock,
   InteractiveLatencyCalibration,
+  latencyBoundsForDevice,
+  latencyStepForDevice,
   loadLatencyOffsetMs,
   saveLatencyOffsetMs,
   TunerEngine,
@@ -19,6 +21,7 @@ import {
   markOnboardingMicDenied,
 } from '../../storage';
 import { Button, buttonClassName, Field } from '../../ui';
+import { CapabilityNotice } from '../shell/CapabilityNotice';
 import { IconArrowRight, IconInfo, IconMic } from '../shell/icons';
 
 export interface OnboardingPageProps {
@@ -203,7 +206,9 @@ function OnboardingLatencyStep({
   calibrationClockFactory?: () => InteractiveCalibrationClock;
 }) {
   const [calibration] = useState(() => new InteractiveLatencyCalibration());
-  const initialLatency = loadLatencyOffsetMs();
+  const latencyBounds = latencyBoundsForDevice();
+  const latencyStep = latencyStepForDevice();
+  const initialLatency = loadLatencyOffsetMs({ bounds: latencyBounds });
   const [savedLatency, setSavedLatency] = useState(initialLatency);
   const [manualDraft, setManualDraft] = useState(() => String(initialLatency));
   const [phase, setPhase] = useState<'idle' | 'running' | 'result'>('idle');
@@ -233,7 +238,7 @@ function OnboardingLatencyStep({
       return;
     }
     try {
-      const saved = saveLatencyOffsetMs(nextResult.estimatedOffsetMs);
+      const saved = saveLatencyOffsetMs(nextResult.estimatedOffsetMs, { bounds: latencyBounds });
       setSavedLatency(saved);
       setManualDraft(String(saved));
       setMessage(`${nextResult.message} Valeur enregistrée sur cet appareil : ${saved} ms.`);
@@ -311,11 +316,13 @@ function OnboardingLatencyStep({
     setError(null);
     const parsed = Number(manualDraft);
     if (manualDraft.trim() === '' || !Number.isFinite(parsed)) {
-      setError('Saisissez une valeur numérique entre −300 et +300 ms pour le décalage manuel.');
+      setError(
+        `Saisissez une valeur numérique entre ${latencyBounds.minMs} et +${latencyBounds.maxMs} ms pour le décalage manuel.`,
+      );
       return;
     }
     try {
-      const saved = saveLatencyOffsetMs(parsed);
+      const saved = saveLatencyOffsetMs(parsed, { bounds: latencyBounds });
       setSavedLatency(saved);
       setManualDraft(String(saved));
       setManualStatus(`Décalage manuel enregistré sur cet appareil : ${saved} ms.`);
@@ -389,17 +396,19 @@ function OnboardingLatencyStep({
         <h3>Réglage manuel de la latence</h3>
         <p className="panel__hint">
           Un offset positif (par exemple +120 ms) avance la voix pour compenser un retour audio
-          retardé ; un offset négatif la retarde. La valeur est bornée entre −300 et +300 ms et
-          s’applique immédiatement à la session.
+          retardé ; un offset négatif la retarde. La valeur est bornée entre {latencyBounds.minMs}{' '}
+          et +{latencyBounds.maxMs} ms (pas de {latencyStep} ms) et s’applique immédiatement à la
+          session. Les écouteurs filaires sont recommandés ; le Bluetooth ajoute souvent 150 à 250
+          ms.
         </p>
         <Field
           id="onboarding-latency-manual"
           label="Décalage de latence manuel (ms)"
           type="number"
           inputMode="numeric"
-          min={-300}
-          max={300}
-          step={5}
+          min={latencyBounds.minMs}
+          max={latencyBounds.maxMs}
+          step={latencyStep}
           value={manualDraft}
           onChange={(event) => setManualDraft(event.target.value)}
           hint={`Enregistré sur cet appareil : ${savedLatency} ms.`}
@@ -485,6 +494,8 @@ export function OnboardingPage({
           passer une étape ou tout le parcours : la bibliothèque et la démo restent accessibles.
         </p>
       </header>
+
+      <CapabilityNotice required={['audioContext', 'microphone', 'audioWorklet']} />
 
       <div className="onboarding-progress-block">
         <p

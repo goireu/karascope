@@ -9,6 +9,7 @@ import {
   type TunerStatus,
 } from '../../audio/tunerEngine';
 import { Button, buttonClassName, Select } from '../../ui';
+import { CapabilityNotice } from '../shell/CapabilityNotice';
 import { IconArrowRight, IconInfo, IconMic, IconVoice } from '../shell/icons';
 
 export interface TunerPageProps {
@@ -201,6 +202,8 @@ export function TunerPage({ engineFactory }: TunerPageProps = {}) {
           partition. Tout se passe dans votre navigateur : aucun son n’est envoyé sur le réseau.
         </p>
       </header>
+
+      <CapabilityNotice required={['audioContext', 'microphone', 'audioWorklet']} />
 
       <div className="tuner-grid">
         <section className="panel" aria-labelledby="tuner-control-title">

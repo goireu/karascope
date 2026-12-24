@@ -5,6 +5,8 @@ import { IconLyrics } from '../shell/icons';
 export interface LyricsPanelProps {
   lyrics: readonly LyricsLine[];
   view: LyricsView;
+  /** Vue compacte : une seule ligne de paroles, sans aperçu de la suivante. */
+  compact?: boolean;
 }
 
 function LineWords({
@@ -46,7 +48,7 @@ function LineWords({
  * Avant la première ligne, celle-ci n’apparaît qu’en aperçu (jamais comme courante).
  * Aucune transition ne masque le couloir ; le texte long revient à la ligne.
  */
-export function LyricsPanel({ lyrics, view }: LyricsPanelProps) {
+export function LyricsPanel({ lyrics, view, compact = false }: LyricsPanelProps) {
   const hasLyrics = lyrics.length > 0;
   const current = view.current;
   const next = view.next;
@@ -66,7 +68,7 @@ export function LyricsPanel({ lyrics, view }: LyricsPanelProps) {
           Paroles indisponibles pour cette chanson. La session reste jouable.
         </p>
       ) : (
-        <div className="session-lyrics__lines">
+        <div className="session-lyrics__lines" data-single-line={compact ? 'true' : 'false'}>
           {current ? (
             <div
               className="session-lyrics__current"
@@ -89,7 +91,7 @@ export function LyricsPanel({ lyrics, view }: LyricsPanelProps) {
             </div>
           ) : null}
 
-          {current && next ? (
+          {!compact && current && next ? (
             <div className="session-lyrics__next" data-testid="lyrics-next">
               <span className="session-lyrics__badge">Suivant</span>
               <p className="session-lyrics__line session-lyrics__line--next">{next.text}</p>

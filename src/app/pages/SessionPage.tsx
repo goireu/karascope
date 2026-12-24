@@ -6,13 +6,20 @@ import { loadSessionSong } from '../../session/songLoader';
 import { sessionStatusLabel } from '../../session/state';
 import { loadPreferences, subscribePreferences, type Preferences } from '../../storage';
 import { Button, buttonClassName } from '../../ui';
+import { CapabilityNotice } from '../shell/CapabilityNotice';
 import { JustesseIndicator } from '../session/JustesseIndicator';
 import { LyricsPanel } from '../session/LyricsPanel';
 import { PitchLaneCanvas } from '../session/PitchLaneCanvas';
 import { TransportBar } from '../session/TransportBar';
 import { restartSession } from '../session/actions';
 import { formatTime } from '../session/format';
+import {
+  COMPACT_LANE_WINDOW_SECONDS,
+  useCompactSessionLayout,
+  usePortraitOrientation,
+} from '../session/useCompactLayout';
 import { usePrefersReducedMotion } from '../session/useReducedMotion';
+import { LANE_WINDOW_SECONDS, MAX_LANE_DPR, MOBILE_MAX_LANE_DPR } from '../../session/laneGeometry';
 
 export interface SessionPageProps {
   /** Fabrique de contrôleur, remplaçable dans les tests. */
@@ -43,6 +50,10 @@ function SessionScreen({ controller }: SessionScreenProps) {
     controller.getSnapshot,
   );
   const prefersReducedMotion = usePrefersReducedMotion();
+  const compactLayout = useCompactSessionLayout();
+  const portraitOrientation = usePortraitOrientation();
+  const laneWindowSeconds = compactLayout ? COMPACT_LANE_WINDOW_SECONDS : LANE_WINDOW_SECONDS;
+  const laneMaxDpr = compactLayout ? MOBILE_MAX_LANE_DPR : MAX_LANE_DPR;
   const [preferences, setPreferences] = useState<Preferences | null>(() => {
     try {
       return loadPreferences();
@@ -86,6 +97,22 @@ function SessionScreen({ controller }: SessionScreenProps) {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [controller]);
 
+  // Safari desktop/iOS : reprend l'AudioContext sur tout geste utilisateur.
+  useEffect(() => {
+    const unlock = () => {
+      void controller.unlockAudio();
+    };
+    const passive: AddEventListenerOptions = { passive: true };
+    document.addEventListener('pointerdown', unlock, passive);
+    document.addEventListener('touchstart', unlock, passive);
+    document.addEventListener('keydown', unlock);
+    return () => {
+      document.removeEventListener('pointerdown', unlock);
+      document.removeEventListener('touchstart', unlock);
+      document.removeEventListener('keydown', unlock);
+    };
+  }, [controller]);
+
   // Onglet masqué : suspend et reprend la session sans boucle ni doublon.
   useEffect(() => {
     const onVisibilityChange = () => {
@@ -120,7 +147,7 @@ function SessionScreen({ controller }: SessionScreenProps) {
   }, [activeNoteLabel, currentLyricText, snapshot.error, snapshot.microphoneError, status]);
 
   const laneAriaLabel = [
-    'Couloir de hauteur sur 5 secondes, tête de lecture à 35 % de la largeur.',
+    `Couloir de hauteur sur ${compactLayout ? '2' : '5'} secondes, tête de lecture à 35 % de la largeur.`,
     activeNoteLabel ? `Note cible active : ${activeNoteLabel}.` : 'Aucune note cible active.',
     hasCurve && snapshot.showOriginalPitchCurve
       ? 'La courbe de la voix d’origine est affichée en pointillés.'
@@ -131,9 +158,13 @@ function SessionScreen({ controller }: SessionScreenProps) {
 
   return (
     <div
-      className="session-screen"
+      className={`session-screen${compactLayout ? ' session-screen--compact' : ''}`}
       data-testid="session-screen"
       data-session-status={status}
+      data-layout={compactLayout ? 'compact' : 'desktop'}
+      data-lane-window={laneWindowSeconds}
+      data-lane-max-dpr={laneMaxDpr}
+      data-wake-lock={snapshot.wakeLockActive ? 'active' : 'inactive'}
       data-reduced-motion={reducedMotion ? 'true' : 'false'}
       data-high-contrast={highContrast ? 'true' : 'false'}
     >
@@ -154,6 +185,14 @@ function SessionScreen({ controller }: SessionScreenProps) {
       >
         {announcement}
       </div>
+
+      <CapabilityNotice required={['audioContext', 'microphone', 'audioWorklet', 'canvas2d']} />
+
+      {compactLayout && portraitOrientation ? (
+        <p className="session-orientation-hint" data-testid="orientation-hint" role="note">
+          Tournez votre téléphone en paysage pour plus de confort.
+        </p>
+      ) : null}
 
       <section
         className="panel session-song"
@@ -276,7 +315,9 @@ function SessionScreen({ controller }: SessionScreenProps) {
                   <p className="eyebrow">Couloir de hauteur</p>
                   <h2 id="session-lane-title">Notes cibles et votre voix</h2>
                 </div>
-                <span className="pill">Fenêtre 5 s</span>
+                <span className="pill" data-testid="lane-window-pill">
+                  Fenêtre {compactLayout ? '2' : '5'} s
+                </span>
               </div>
 
               <div className="session-lane">
@@ -288,6 +329,8 @@ function SessionScreen({ controller }: SessionScreenProps) {
                   reducedMotion={reducedMotion}
                   highContrast={highContrast}
                   ariaLabel={laneAriaLabel}
+                  windowSeconds={laneWindowSeconds}
+                  maxDpr={laneMaxDpr}
                 />
                 {status === 'countdown' && snapshot.countdown !== null ? (
                   <div
@@ -330,7 +373,11 @@ function SessionScreen({ controller }: SessionScreenProps) {
 
             <aside className="session-side">
               <section className="panel session-lyrics-panel">
-                <LyricsPanel lyrics={snapshot.lyrics} view={snapshot.lyricsView} />
+                <LyricsPanel
+                  lyrics={snapshot.lyrics}
+                  view={snapshot.lyricsView}
+                  compact={compactLayout}
+                />
               </section>
               <section className="panel session-justesse-panel">
                 <JustesseIndicator controller={controller} />
@@ -339,7 +386,7 @@ function SessionScreen({ controller }: SessionScreenProps) {
           </div>
 
           <div className="panel session-transport-panel">
-            <TransportBar controller={controller} snapshot={snapshot} />
+            <TransportBar controller={controller} snapshot={snapshot} compact={compactLayout} />
           </div>
         </>
       )}

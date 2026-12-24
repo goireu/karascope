@@ -152,7 +152,8 @@ function getAudioContextConstructor(): WebAudioContextConstructor | null {
     AudioContext?: WebAudioContextConstructor;
     webkitAudioContext?: WebAudioContextConstructor;
   };
-  return candidate.AudioContext ?? candidate.webkitAudioContext ?? null;
+  const Constructor = candidate.AudioContext ?? candidate.webkitAudioContext ?? null;
+  return typeof Constructor === 'function' ? Constructor : null;
 }
 
 /** Crée une horloge Web Audio réelle qui émet de courts bips sinusoïdaux. */

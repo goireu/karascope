@@ -4,7 +4,12 @@ import {
   type AudioPipelineFrame,
   type AudioPipelineStartOptions,
 } from '../audio/audioPipeline';
-import { alignFrameTime } from '../audio/latency';
+import {
+  alignFrameTime,
+  latencyBoundsForDevice,
+  latencyStepForDevice,
+  roundLatencyOffsetMs,
+} from '../audio/latency';
 import {
   MicrophoneError,
   createMicrophoneCapture,
@@ -37,6 +42,7 @@ import { applyOctaveShift, OctaveShiftTracker } from './octave';
 import { JustesseEvaluator, type JustesseReading, type JustesseState } from './justesse';
 import { findActiveNote } from './pitchLaneRenderer';
 import { VoiceTraceBuffer, type VoiceTracePoint } from './voiceTrace';
+import { createScreenWakeLock, type SessionWakeLock } from './wakeLock';
 import {
   loadDemoSessionSong,
   readAudioBytes,
@@ -63,6 +69,8 @@ export interface SessionTransportLike {
   dispose(): void | Promise<void>;
   setVolume?(volume: number): void;
   getVolume?(): number;
+  /** Débloque le contexte audio sur geste utilisateur (Safari). */
+  unlock?(): Promise<boolean> | boolean;
   getState(): string;
   getPosition(): number;
   getDuration(): number;
@@ -110,6 +118,8 @@ export interface SessionSnapshot {
   noVoiceHint: boolean;
   emptyPartition: boolean;
   voicePoints: number;
+  /** Vrai quand le verrou d'écran veille est actif pendant la session. */
+  wakeLockActive: boolean;
 }
 
 export interface SessionLaneData {
@@ -153,6 +163,7 @@ export interface SessionControllerDependencies {
   tickIntervalMs?: number;
   loadDependencies?: SessionLoadDependencies;
   visibility?: 'auto' | 'manual';
+  wakeLock?: SessionWakeLock;
 }
 
 const DEFAULT_JUSTESSE: JustesseReading = {
@@ -264,6 +275,9 @@ export class SessionController {
   private readonly microphone: NonNullable<SessionControllerDependencies['microphone']>;
   private readonly pipeline: NonNullable<SessionControllerDependencies['pipeline']>;
   private readonly tracker: RobustPitchTracker;
+  private readonly wakeLock: SessionWakeLock;
+  private wakeLockWanted = false;
+  private wakeLockActive = false;
   private readonly loadSong: () => Promise<LoadedSessionSong>;
   private readonly preferencesLoader: () => Preferences;
   private readonly preferencesUpdater: (patch: Partial<Preferences>) => Preferences;
@@ -332,6 +346,7 @@ export class SessionController {
     this.microphone = dependencies.microphone ?? createMicrophoneCapture();
     this.pipeline = dependencies.pipeline ?? new AudioWorkletPipeline();
     this.tracker = dependencies.tracker ?? new RobustPitchTracker();
+    this.wakeLock = dependencies.wakeLock ?? createScreenWakeLock();
     this.loadSong =
       dependencies.loadSong ?? (() => loadDemoSessionSong(dependencies.loadDependencies ?? {}));
     this.preferencesLoader = dependencies.preferencesLoader ?? (() => loadPreferences());
@@ -543,6 +558,7 @@ export class SessionController {
       snapshot.inputDevices.length,
       snapshot.noVoiceHint,
       snapshot.emptyPartition,
+      snapshot.wakeLockActive,
     ]);
   }
 
@@ -616,6 +632,7 @@ export class SessionController {
       noVoiceHint: this.noVoiceHint,
       emptyPartition: this.notes.length === 0,
       voicePoints: this.voiceTrace.validCount,
+      wakeLockActive: this.wakeLockActive,
     };
   }
 
@@ -779,6 +796,7 @@ export class SessionController {
       this.state = reduceSessionState(this.state, { type: 'pause' });
     }
     this.refresh(true);
+    void this.releaseWakeLock();
     void this.scheduleCleanupMicrophone();
   }
 
@@ -809,11 +827,53 @@ export class SessionController {
     this.refresh(true);
   }
 
+  // ---------------------------------------------------------------- Écran allumé
+
+  private async acquireWakeLock(): Promise<void> {
+    this.wakeLockWanted = true;
+    if (this.disposed) return;
+    try {
+      this.wakeLockActive = await this.wakeLock.request();
+    } catch {
+      this.wakeLockActive = false;
+    }
+    this.refresh(true);
+  }
+
+  private async releaseWakeLock(keepWanted = false): Promise<void> {
+    if (!keepWanted) this.wakeLockWanted = false;
+    try {
+      await this.wakeLock.release();
+    } catch {
+      // Un échec de libération ne doit jamais bloquer la session.
+    }
+    this.wakeLockActive = false;
+    this.refresh(true);
+  }
+
   // ---------------------------------------------------------------- Compte à rebours et lecture
 
   /** Démarre la session : ouverture explicite du micro, compte à rebours 3-2-1 puis lecture. */
+  /**
+   * Tente de reprendre le contexte audio sur un geste utilisateur (Safari desktop/iOS).
+   * Sans effet si le contexte est déjà actif ; ne lève jamais.
+   */
+  async unlockAudio(): Promise<boolean> {
+    if (this.disposed) return false;
+    try {
+      if (typeof this.transport.unlock === 'function') {
+        return await this.transport.unlock();
+      }
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   async start(): Promise<void> {
     if (this.disposed || this.state.status !== 'ready' || this.busy) return;
+    // Débloque le transport pendant le geste utilisateur, avant tout await.
+    void this.unlockAudio();
     this.microphoneError = null;
     this.error = null;
     this.resetTracking();
@@ -827,6 +887,8 @@ export class SessionController {
       this.refresh(true);
       return;
     }
+    await this.acquireWakeLock();
+    if (token !== this.operationToken || this.disposed) return;
     this.beginCountdown(3);
   }
 
@@ -894,6 +956,7 @@ export class SessionController {
       this.clearCountdownTimer();
       this.state = reduceSessionState(this.state, { type: 'pause' });
       this.refresh(true);
+      void this.releaseWakeLock();
       return;
     }
     if (this.state.status !== 'playing') return;
@@ -905,15 +968,19 @@ export class SessionController {
     this.stopTicker();
     this.state = reduceSessionState(this.state, { type: 'pause' });
     this.refresh(true);
+    void this.releaseWakeLock();
   }
 
   async resume(): Promise<void> {
     if (this.disposed || this.state.status !== 'paused') return;
+    void this.unlockAudio();
     if (this.pausedCountdownValue !== null) {
       const remaining = this.pausedCountdownValue;
       this.pausedCountdownValue = null;
       // reset depuis paused -> ready puis relance du compte à rebours restant.
       this.state = reduceSessionState(this.state, { type: 'reset' });
+      await this.acquireWakeLock();
+      if (this.disposed || this.state.status !== 'ready') return;
       this.beginCountdown(remaining);
       return;
     }
@@ -934,6 +1001,7 @@ export class SessionController {
     }
     this.state = reduceSessionState(this.state, { type: 'resume' });
     this.startTicker();
+    await this.acquireWakeLock();
     this.refresh(true);
   }
 
@@ -1004,6 +1072,7 @@ export class SessionController {
     this.state = reduceSessionState(this.state, { type: 'ended' });
     this.microphoneActive = false;
     this.refresh(true);
+    void this.releaseWakeLock();
     void this.scheduleCleanupMicrophone();
   }
 
@@ -1022,7 +1091,10 @@ export class SessionController {
   private tick(): void {
     if (this.disposed || this.state.status !== 'playing') return;
     const position = this.readPosition();
-    const aligned = alignFrameTime(position, { manualOffsetMs: this.latencyOffsetMs });
+    const aligned = alignFrameTime(position, {
+      manualOffsetMs: this.latencyOffsetMs,
+      bounds: latencyBoundsForDevice(),
+    });
     const activation = findActiveNote(this.sortedNotes, aligned);
     const targetMidi =
       activation.activeIndex >= 0 ? (this.sortedNotes[activation.activeIndex]?.midi ?? null) : null;
@@ -1065,6 +1137,7 @@ export class SessionController {
     const rawPosition = this.readPosition();
     const alignedTime = alignFrameTime(rawPosition, {
       manualOffsetMs: this.latencyOffsetMs,
+      bounds: latencyBoundsForDevice(),
     });
     const safeTime = Math.max(0, alignedTime);
     const output = this.tracker.process(frame.pitch);
@@ -1133,6 +1206,17 @@ export class SessionController {
     this.refresh(true);
   }
 
+  /** Applique et persiste le décalage de latence de l'appareil (bornes desktop/mobile). */
+  setLatencyOffsetMs(value: number): void {
+    if (!finite(value)) return;
+    const bounds = latencyBoundsForDevice();
+    const step = latencyStepForDevice();
+    const rounded = roundLatencyOffsetMs(value, step, bounds);
+    this.latencyOffsetMs = rounded;
+    this.persistPreferences({ latencyOffsetMs: rounded });
+    this.refresh(true);
+  }
+
   // ---------------------------------------------------------------- Onglet masqué
 
   async handleVisibilityChange(hidden: boolean): Promise<void> {
@@ -1148,12 +1232,14 @@ export class SessionController {
         this.stopTicker();
         this.state = reduceSessionState(this.state, { type: 'pause' });
         this.refresh(true);
+        void this.releaseWakeLock(true);
       } else if (this.state.status === 'countdown') {
         this.resumeCountdownAfterVisibility = true;
         this.pausedCountdownValue = this.state.countdown ?? 3;
         this.clearCountdownTimer();
         this.state = reduceSessionState(this.state, { type: 'pause' });
         this.refresh(true);
+        void this.releaseWakeLock(true);
       }
       return;
     }
@@ -1165,7 +1251,14 @@ export class SessionController {
       const remaining = this.pausedCountdownValue ?? 3;
       this.pausedCountdownValue = null;
       this.state = reduceSessionState(this.state, { type: 'reset' });
+      await this.acquireWakeLock();
+      if (this.disposed || this.state.status !== 'ready') return;
       this.beginCountdown(remaining);
+    } else if (
+      this.wakeLockWanted &&
+      (this.state.status === 'playing' || this.state.status === 'countdown')
+    ) {
+      await this.acquireWakeLock();
     }
   }
 
@@ -1238,6 +1331,7 @@ export class SessionController {
     this.unsubscribeFrames();
     this.unsubscribePipelineErrors();
     this.unsubscribePreferences();
+    await this.releaseWakeLock();
     await this.scheduleCleanupMicrophone();
     try {
       await this.transport.dispose();

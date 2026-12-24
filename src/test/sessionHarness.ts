@@ -70,8 +70,14 @@ export class UiFakeTransport implements SessionTransportLike {
   pauseCalls = 0;
   seekCalls: number[] = [];
   disposeCalls = 0;
+  unlockCalls = 0;
   loadFailure: Error | null = null;
   private listeners = new Set<(event: { type: string; snapshot?: TransportSnapshot }) => void>();
+
+  async unlock(): Promise<boolean> {
+    this.unlockCalls += 1;
+    return true;
+  }
 
   async load(): Promise<void> {
     if (this.loadFailure) {
@@ -332,6 +338,7 @@ export interface UiSessionEnvOptions {
   failFirstLoad?: boolean;
   prefs?: Partial<Preferences>;
   duration?: number;
+  wakeLock?: SessionControllerDependencies['wakeLock'];
 }
 
 export function createUiSessionEnv(options: UiSessionEnvOptions = {}) {
@@ -384,6 +391,7 @@ export function createUiSessionEnv(options: UiSessionEnvOptions = {}) {
     },
     countdownStepMs: 1000,
     tickIntervalMs: 50,
+    wakeLock: options.wakeLock,
   };
   const controller: SessionController = createSessionController(dependencies);
   return {

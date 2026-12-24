@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
 import { loadPreferences, subscribePreferences } from '../../storage';
 import { NAV_ITEMS, pageTitleForPath } from '../routes';
+import { useCompactSessionLayout } from '../session/useCompactLayout';
 import { IconHome, IconMic, IconSliders } from './icons';
 import { PwaUpdatePrompt } from './PwaUpdatePrompt';
 
@@ -52,6 +53,7 @@ export function AppShell() {
   const previousPathname = useRef(location.pathname);
   const title = pageTitleForPath(location.pathname);
   const [preferences, setPreferences] = useState(() => loadPreferences());
+  const compactLayout = useCompactSessionLayout();
 
   useEffect(() => {
     document.title = `${title} — Karascope`;
@@ -71,6 +73,7 @@ export function AppShell() {
   return (
     <div
       className="app-shell"
+      data-layout={compactLayout ? 'compact' : 'desktop'}
       data-reduced-motion={preferences.reducedMotion ? 'true' : 'false'}
       data-high-contrast={preferences.highContrast ? 'true' : 'false'}
     >
@@ -115,7 +118,7 @@ export function AppShell() {
       <footer className="app-footer">
         <div className="app-footer__inner">
           <p>Karascope — vos fichiers et votre voix restent dans votre navigateur.</p>
-          <p className="app-footer__meta">v0.4</p>
+          <p className="app-footer__meta">v1.0</p>
         </div>
       </footer>
       <PwaUpdatePrompt />

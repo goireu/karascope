@@ -55,18 +55,26 @@ PCM 48 kHz. Démo « Au clair de la lune » de 45 s, trois lectures consécutive
 
 | Lecture | Durée   | Frames | FPS moyen | Moyenne (ms) | p95 (ms) | p99 (ms) | Max (ms) | Frames > 33 ms | Tâches longues | DPR |
 | ------- | ------- | ------ | --------- | ------------ | -------- | -------- | -------- | -------------- | -------------- | --- |
-| 1       | 45,01 s | 2700   | 60,00     | 16,67        | 16,80    | 16,80    | 16,80    | 0 (0 %)        | 0              | 2   |
-| 2       | 45,01 s | 2700   | 60,00     | 16,67        | 16,80    | 16,80    | 16,80    | 0 (0 %)        | 0              | 2   |
-| 3       | 45,01 s | 2700   | 60,00     | 16,67        | 16,80    | 16,80    | 16,80    | 0 (0 %)        | 0              | 2   |
+| 1       | 44,98 s | 2699   | 60,00     | 16,67        | 16,80    | 16,80    | 16,80    | 0 (0 %)        | 0              | 2   |
+| 2       | 44,99 s | 2700   | 60,00     | 16,67        | 16,70    | 16,80    | 16,80    | 0 (0 %)        | 0              | 2   |
+| 3       | 44,99 s | 2700   | 60,00     | 16,67        | 16,70    | 16,80    | 16,80    | 0 (0 %)        | 0              | 2   |
 
 - **FPS moyen** : 60,00 sur les trois lectures ; **0 frame > 33 ms** (0 %) ; **0 tâche longue**
   (> 50 ms) après le chargement.
-- **Canvas** : `data-render-count` progresse de 2700–2887 rendus par lecture (environ une boucle
-  par frame, sans re-render React par frame).
-- **Mémoire** (`usedJSHeapSize`) : 8,09 → 9,58 → 9,53 Mo au début des lectures, 8,25 → 8,32 →
-  9,37 Mo à la fin ; pas de croissance monotone ni de fuite détectée (variation d’environ 1,6 Mo
-  au maximum, attribuable au ramasse-miettes et aux tampons réutilisés).
+- **Canvas** : `data-render-count` (cumulé) passe de 2 886 à 5 789 puis 8 691, soit environ
+  2 886 à 2 903 rendus par lecture (proche d’une boucle par frame, sans re-render React par frame).
+- **Mémoire** (`usedJSHeapSize`) : 8,65 → 11,52 → 9,39 Mo au début des lectures, 10,17 → 11,72 →
+  8,40 Mo à la fin ; pas de croissance monotone ni de fuite détectée (variation maximale d’environ
+  1,9 Mo, attribuable au ramasse-miettes et aux tampons réutilisés).
+- **Batterie** : l’API headless expose un état artificiel (`level=1`, `charging=true`) ; aucune
+  consommation réelle n’est mesurée (voir le rapport mobile et la matrice de tests manuels).
 - **Erreurs** : aucune erreur non gérée pendant les lectures.
+
+## Profil mobile
+
+Le script accepte aussi `--profile=mobile` (viewport 390×844, DPR 3, tactile, vue compacte,
+canvas plafonné à 1,5) ; les mesures et limites sont dans
+[`mobile-performance.md`](mobile-performance.md) et [`mobile-performance.json`](mobile-performance.json).
 
 ## Limites connues et critères non vérifiés
 

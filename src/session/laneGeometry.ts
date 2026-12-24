@@ -4,8 +4,10 @@ import type { TargetNote } from '../song/types';
 export const LANE_WINDOW_SECONDS = 5;
 /** Fraction de la largeur où se trouve la tête de lecture (35 %). */
 export const LANE_PLAYHEAD_RATIO = 0.35;
-/** Plafond du devicePixelRatio pour le canvas. */
+/** Plafond du devicePixelRatio pour le canvas sur ordinateur. */
 export const MAX_LANE_DPR = 2;
+/** Plafond du devicePixelRatio sur mobile (vue compacte), documenté dans docs/mobile-performance.md. */
+export const MOBILE_MAX_LANE_DPR = 1.5;
 export const LANE_VERTICAL_PADDING = 16;
 
 export interface PitchRange {
@@ -75,16 +77,21 @@ export function computePitchRange(notes: readonly TargetNote[], marginSemitones 
   return maxMidi > minMidi ? { minMidi, maxMidi } : { minMidi, maxMidi: minMidi + 1 };
 }
 
-/** Calcule les dimensions physiques du canvas en plafonnant le DPR à 2. */
+/**
+ * Calcule les dimensions physiques du canvas en plafonnant le DPR au plafond
+ * fourni (2 sur ordinateur, 1,5 sur mobile).
+ */
 export function computeCanvasDimensions(
   cssWidth: number,
   cssHeight: number,
   devicePixelRatio: number,
+  maxDpr: number = MAX_LANE_DPR,
 ): CanvasDimensions {
   const width = Math.max(0, finiteOr(cssWidth, 0));
   const height = Math.max(0, finiteOr(cssHeight, 0));
   const rawDpr = finiteOr(devicePixelRatio, 1);
-  const dpr = clamp(rawDpr, 1, MAX_LANE_DPR);
+  const cap = Number.isFinite(maxDpr) && maxDpr >= 1 ? maxDpr : MAX_LANE_DPR;
+  const dpr = clamp(rawDpr, 1, cap);
   return {
     cssWidth: width,
     cssHeight: height,

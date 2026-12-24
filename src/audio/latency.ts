@@ -11,9 +11,36 @@ export interface LatencyBounds {
 
 /** Bornes desktop de la v0.1 (#20). */
 export const DESKTOP_LATENCY_BOUNDS: LatencyBounds = Object.freeze({ minMs: -300, maxMs: 300 });
-/** Extension mobile prévue par #46 ; le calcul reste identique. */
+/** Bornes mobiles (#46) ; le calcul reste identique à #20. */
 export const MOBILE_LATENCY_BOUNDS: LatencyBounds = Object.freeze({ minMs: -400, maxMs: 400 });
+/** Pas de réglage desktop (5 ms) et mobile (au moins 10 ms). */
+export const DESKTOP_LATENCY_STEP_MS = 5;
+export const MOBILE_LATENCY_STEP_MS = 10;
 export const DEFAULT_LATENCY_BOUNDS = DESKTOP_LATENCY_BOUNDS;
+/** Même rupture que la vue compacte : < 768 px ou paysage de téléphone. */
+export const MOBILE_LATENCY_QUERY =
+  '(max-width: 767px), (max-height: 480px) and (max-width: 932px) and (orientation: landscape) and (pointer: coarse)';
+
+/** Détecte le mode mobile par média query (jamais par agent utilisateur). */
+export function isMobileLatencyDevice(): boolean {
+  try {
+    return (
+      typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia(MOBILE_LATENCY_QUERY).matches
+    );
+  } catch {
+    return false;
+  }
+}
+
+export function latencyBoundsForDevice(mobile = isMobileLatencyDevice()): LatencyBounds {
+  return mobile ? MOBILE_LATENCY_BOUNDS : DESKTOP_LATENCY_BOUNDS;
+}
+
+export function latencyStepForDevice(mobile = isMobileLatencyDevice()): number {
+  return mobile ? MOBILE_LATENCY_STEP_MS : DESKTOP_LATENCY_STEP_MS;
+}
 
 function finiteNumber(value: unknown): value is number {
   return typeof value === 'number' && Number.isFinite(value);
@@ -208,12 +235,12 @@ export interface LatencyPreferenceOptions extends PreferencesOptions {
   bounds?: LatencyBounds;
 }
 
-/** Lit le décalage manuel persistant pour l'appareil courant, borné pour desktop. */
+/** Lit le décalage manuel persistant pour l'appareil courant, borné selon l'appareil. */
 export function loadLatencyOffsetMs(options: LatencyPreferenceOptions = {}): number {
   const preferences = loadPreferences({ storage: options.storage, deviceId: options.deviceId });
   return clampLatencyOffsetMs(
     preferences.latencyOffsetMs,
-    options.bounds ?? DEFAULT_LATENCY_BOUNDS,
+    options.bounds ?? latencyBoundsForDevice(),
   );
 }
 
@@ -222,7 +249,7 @@ export function saveLatencyOffsetMs(
   offsetMs: number,
   options: LatencyPreferenceOptions = {},
 ): number {
-  const bounds = options.bounds ?? DEFAULT_LATENCY_BOUNDS;
+  const bounds = options.bounds ?? latencyBoundsForDevice();
   const clamped = clampLatencyOffsetMs(offsetMs, bounds);
   const updated = updatePreferences(
     { latencyOffsetMs: clamped },

@@ -8,8 +8,12 @@ import {
   DESKTOP_LATENCY_BOUNDS,
   estimateLatencyCalibration,
   GuidedLatencyCalibration,
+  isMobileLatencyDevice,
+  latencyBoundsForDevice,
+  latencyStepForDevice,
   loadLatencyOffsetMs,
   MOBILE_LATENCY_BOUNDS,
+  MOBILE_LATENCY_STEP_MS,
   readBrowserLatency,
   roundLatencyOffsetMs,
   saveLatencyOffsetMs,
@@ -54,6 +58,32 @@ describe('latence — bornes et valeurs', () => {
     expect(clampLatencyOffsetMs(Number.POSITIVE_INFINITY)).toBe(0);
     expect(DESKTOP_LATENCY_BOUNDS).toEqual({ minMs: -300, maxMs: 300 });
     expect(MOBILE_LATENCY_BOUNDS).toEqual({ minMs: -400, maxMs: 400 });
+  });
+
+  it('détecte le mode mobile par média query et adapte bornes et pas', () => {
+    expect(isMobileLatencyDevice()).toBe(false);
+    expect(latencyBoundsForDevice()).toEqual(DESKTOP_LATENCY_BOUNDS);
+    expect(latencyStepForDevice()).toBe(5);
+
+    const originalMatchMedia = window.matchMedia;
+    window.matchMedia = ((query: string) => ({
+      matches: query.includes('max-width: 767px'),
+      media: query,
+      onchange: null,
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+      addListener: () => undefined,
+      removeListener: () => undefined,
+      dispatchEvent: () => false,
+    })) as unknown as typeof window.matchMedia;
+    try {
+      expect(isMobileLatencyDevice()).toBe(true);
+      expect(latencyBoundsForDevice()).toEqual(MOBILE_LATENCY_BOUNDS);
+      expect(latencyStepForDevice()).toBe(MOBILE_LATENCY_STEP_MS);
+      expect(MOBILE_LATENCY_STEP_MS).toBeGreaterThanOrEqual(10);
+    } finally {
+      window.matchMedia = originalMatchMedia;
+    }
   });
 
   it('arrondit au pas de 5 ms sans dépasser les bornes', () => {
@@ -216,6 +246,18 @@ describe('latence — persistance par appareil', () => {
     expect(loadLatencyOffsetMs({ storage, deviceId: 'appareil-b' })).toBe(-80);
     // Un nouveau chargement simule le lancement suivant.
     expect(loadLatencyOffsetMs({ storage, deviceId: 'appareil-a' })).toBe(150);
+  });
+
+  it('persiste une valeur mobile ±400 ms et la relit après rechargement', () => {
+    const storage = new MemoryStorage();
+    const mobile = { bounds: MOBILE_LATENCY_BOUNDS };
+    expect(saveLatencyOffsetMs(400, { storage, deviceId: 'phone', ...mobile })).toBe(400);
+    expect(roundLatencyOffsetMs(397, MOBILE_LATENCY_STEP_MS, MOBILE_LATENCY_BOUNDS)).toBe(400);
+    expect(loadLatencyOffsetMs({ storage, deviceId: 'phone', ...mobile })).toBe(400);
+    expect(loadLatencyOffsetMs({ storage, deviceId: 'phone' })).toBe(300);
+    expect(JSON.parse(storage.getItem(preferencesKey('phone')) ?? '{}')).toMatchObject({
+      latencyOffsetMs: 400,
+    });
   });
 
   it('borne à l’enregistrement et préserve les autres préférences', () => {

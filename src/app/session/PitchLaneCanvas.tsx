@@ -1,6 +1,7 @@
 import { memo, useEffect, useRef } from 'react';
 import type { SessionController } from '../../session/controller';
 import {
+  LANE_WINDOW_SECONDS,
   MAX_LANE_DPR,
   computeCanvasDimensions,
   computePitchRange,
@@ -17,6 +18,10 @@ export interface PitchLaneCanvasProps {
   reducedMotion?: boolean;
   highContrast?: boolean;
   ariaLabel?: string;
+  /** Fenêtre visible du couloir en secondes (5 s desktop, 2 s en vue compacte). */
+  windowSeconds?: number;
+  /** Plafond de DPR effectif (2 desktop, 1,5 mobile en vue compacte). */
+  maxDpr?: number;
 }
 
 function requestFrame(callback: FrameRequestCallback): number {
@@ -48,6 +53,8 @@ export const PitchLaneCanvas = memo(function PitchLaneCanvas({
   reducedMotion = false,
   highContrast = false,
   ariaLabel = 'Couloir de hauteur',
+  windowSeconds = LANE_WINDOW_SECONDS,
+  maxDpr = MAX_LANE_DPR,
 }: PitchLaneCanvasProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -64,7 +71,8 @@ export const PitchLaneCanvas = memo(function PitchLaneCanvas({
       ctx = null;
     }
     canvas.dataset.noteCount = String(notes.length);
-    canvas.dataset.maxDpr = String(MAX_LANE_DPR);
+    canvas.dataset.maxDpr = String(maxDpr);
+    canvas.dataset.laneWindow = String(windowSeconds);
     const range = computePitchRange(notes);
     canvas.dataset.pitchRange = `${range.minMidi}-${range.maxMidi}`;
     if (!ctx) {
@@ -88,7 +96,7 @@ export const PitchLaneCanvas = memo(function PitchLaneCanvas({
         typeof window !== 'undefined' && typeof window.devicePixelRatio === 'number'
           ? window.devicePixelRatio
           : 1;
-      const dims = computeCanvasDimensions(rawWidth, rawHeight, deviceDpr);
+      const dims = computeCanvasDimensions(rawWidth, rawHeight, deviceDpr, maxDpr);
       cssWidth = dims.cssWidth > 0 ? dims.cssWidth : 800;
       cssHeight = dims.cssHeight > 0 ? dims.cssHeight : 240;
       dpr = dims.dpr;
@@ -111,6 +119,8 @@ export const PitchLaneCanvas = memo(function PitchLaneCanvas({
     let cancelled = false;
     let frameHandle = 0;
     let renderCount = 0;
+    let lastDrawTimestamp: number | null = null;
+    canvas.dataset.frameCap = reducedMotion ? '30' : '60';
 
     const draw = (): void => {
       if (cancelled || !ctx) return;
@@ -121,6 +131,7 @@ export const PitchLaneCanvas = memo(function PitchLaneCanvas({
         dpr,
         position: lane.position,
         range,
+        windowSeconds,
       });
       if (typeof ctx.setTransform === 'function') {
         ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -148,11 +159,17 @@ export const PitchLaneCanvas = memo(function PitchLaneCanvas({
       canvas.dataset.effectiveOctaveShift = String(lane.effectiveOctaveShift);
       canvas.dataset.renderCount = String(renderCount);
       canvas.dataset.laneState = controller.getSnapshot().status;
+      canvas.dataset.laneWindow = String(viewport.windowSeconds);
     };
 
-    const loop = (): void => {
+    const loop = (timestamp?: number): void => {
       if (cancelled) return;
       frameHandle = requestFrame(loop);
+      const now = typeof timestamp === 'number' ? timestamp : performance.now();
+      if (reducedMotion && lastDrawTimestamp !== null && now - lastDrawTimestamp < 1000 / 30 - 1) {
+        return;
+      }
+      lastDrawTimestamp = now;
       draw();
     };
     frameHandle = requestFrame(loop);
@@ -163,7 +180,16 @@ export const PitchLaneCanvas = memo(function PitchLaneCanvas({
       resizeObserver?.disconnect();
       window.removeEventListener('resize', measure);
     };
-  }, [controller, notes, pitchCurve, showOriginalPitchCurve, reducedMotion, highContrast]);
+  }, [
+    controller,
+    notes,
+    pitchCurve,
+    showOriginalPitchCurve,
+    reducedMotion,
+    highContrast,
+    windowSeconds,
+    maxDpr,
+  ]);
 
   return (
     <div className="session-lane__canvas-wrap" ref={containerRef}>
