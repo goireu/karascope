@@ -3,6 +3,45 @@
 Toutes les dates sont au format AAAA-MM-JJ. Les versions suivent le versionnage sémantique à
 partir de la version 1.0.0 ; aucun tag n’est créé automatiquement par le dépôt.
 
+## [Non publié] — 2026-12-24
+
+Épopée « Extraction de mélodie par CLI » (#52 à #58), hors application web.
+
+### Ajouté
+
+- **CLI `tools/chart` (#52)** : squelette Python 3.11+ sans dépendance obligatoire, `pyproject.toml`
+  racine (`uv run extract`) et lanceur de secours `python3 tools/chart/extract.py`, configuration,
+  journalisation, manifeste et job CI Python.
+- **Séparation du stem voix (#53)** : Demucs optionnel, cache SHA-256, repli CPU, backend simulé
+  déterministe et traitement par segments pour les longs fichiers.
+- **Extraction F0 CREPE/pYIN (#54)** : backends optionnels réels et moteurs déterministes intégrés
+  `crepe-reference`/`pyin-reference`, `f0.csv` trié, rapport comparatif
+  [`docs/extraction-f0-backends.md`](docs/extraction-f0-backends.md).
+- **Quantification et export (#55)** : paramètres versionnés, filtre médian anti-vibrato,
+  suppression des glitches < 80 ms, fusion des segments contigus, `chart.json` validé par un test
+  de contrat avec `validateChart`, `summary.json`, `f0.csv`, paroles LRC et `pitchCurve` optionnelle.
+- **Corpus et validation (#56)** : corpus local libre de droits de 7 extraits
+  ([`tools/chart/corpus/manifest.json`](tools/chart/corpus/manifest.json)), 6 WAV synthétiques
+  déterministes, évaluation précision/rappel/F1 à ±50 cents et ±100 ms, rapport
+  [`docs/extraction-validation.md`](docs/extraction-validation.md) avec seuils et limites.
+- **Guide de création de partitions (#57)** : sources, droits, tutoriel CLI jusqu’à un `chart.json`
+  validé, checklist d’écoute/relecture et retouches du schéma dans
+  [`docs/creating-charts.md`](docs/creating-charts.md).
+- **Étude navigateur WASM/ONNX/WebGPU (#58)** : comparaison des architectures, tailles, temps,
+  mémoire et mobile dans [`docs/research/browser-melody-extraction.md`](docs/research/browser-melody-extraction.md),
+  recommandation **NO-GO** et garde-fous `verify:release` contre `tools/chart`, `.py`, `.onnx` et
+  `.wasm` dans `dist/`.
+
+### Limites et validations non effectuées
+
+- `uv` est absent de cet environnement : `uv run extract` n’a pas été exécuté ; le lanceur
+  `python3 tools/chart/extract.py` et la suite Python stdlib (54 tests) sont validés.
+- Les vrais backends Demucs `htdemucs`, torchcrepe et librosa.pyin, les GPU, les poids Demucs et
+  les téléchargements de modèles n’ont pas été testés ; les mesures portent sur les moteurs
+  déterministes intégrés et la séparation simulée.
+- Le corpus est majoritairement synthétique ; aucun enregistrement réel sous droits ni navigation
+  réelle Chrome/Firefox/Safari/mobile n’a été mesuré.
+
 ## [1.0.0] — 2026-12-24
 
 Épopée « Mobile, compatibilité, documentation et publication v1.0 » (#44 à #51).
