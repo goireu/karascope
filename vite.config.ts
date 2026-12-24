@@ -1,8 +1,9 @@
 import react from '@vitejs/plugin-react';
 import { defineConfig } from 'vitest/config';
+import { pwaServiceWorkerPlugin } from './scripts/pwaPlugin.ts';
 
 export default defineConfig({
-  plugins: [react()],
+  plugins: [react(), pwaServiceWorkerPlugin()],
   server: {
     port: 5173,
   },

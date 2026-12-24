@@ -3,6 +3,7 @@ import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
 import { loadPreferences, subscribePreferences } from '../../storage';
 import { NAV_ITEMS, pageTitleForPath } from '../routes';
 import { IconHome, IconMic, IconSliders } from './icons';
+import { PwaUpdatePrompt } from './PwaUpdatePrompt';
 
 const NAV_ICONS: Record<string, typeof IconHome> = {
   '/': IconHome,
@@ -117,6 +118,7 @@ export function AppShell() {
           <p className="app-footer__meta">Socle v0.1</p>
         </div>
       </footer>
+      <PwaUpdatePrompt />
     </div>
   );
 }
