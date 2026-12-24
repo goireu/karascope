@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { midiToPitch } from '../../audio/pitchPostprocess';
 import { createSessionController, type SessionController } from '../../session/controller';
+import { loadSessionSong } from '../../session/songLoader';
 import { sessionStatusLabel } from '../../session/state';
 import { loadPreferences } from '../../storage';
 import { Button, buttonClassName } from '../../ui';
@@ -16,10 +17,6 @@ import { usePrefersReducedMotion } from '../session/useReducedMotion';
 export interface SessionPageProps {
   /** Fabrique de contrôleur, remplaçable dans les tests. */
   controllerFactory?: () => SessionController;
-}
-
-function defaultControllerFactory(): SessionController {
-  return createSessionController();
 }
 
 function isEditableTarget(target: EventTarget | null): boolean {
@@ -163,7 +160,11 @@ function SessionScreen({ controller }: SessionScreenProps) {
         <div className="session-song__main">
           <p className="eyebrow">Chanson</p>
           <h2 id="session-song-title" data-testid="session-song-title">
-            {song ? song.title : status === 'loading' ? 'Chargement de la démo…' : 'Aucune chanson'}
+            {song
+              ? song.title
+              : status === 'loading'
+                ? 'Chargement de la chanson…'
+                : 'Aucune chanson'}
           </h2>
           <p className="session-song__meta">
             <span data-testid="session-song-artist">{song?.artist ?? 'Artiste inconnu'}</span>
@@ -351,7 +352,7 @@ function SessionLoadingShell() {
         <h1>Session de chant</h1>
       </header>
       <p className="panel session-loading" data-testid="session-loading">
-        Chargement de la chanson de démonstration…
+        Chargement de la chanson…
       </p>
     </div>
   );
@@ -361,12 +362,18 @@ function SessionLoadingShell() {
  * Écran Session : crée le contrôleur dans un effet pour rester compatible avec
  * le double montage de React StrictMode, puis affiche la session complète.
  */
-export function SessionPage({ controllerFactory = defaultControllerFactory }: SessionPageProps) {
+export function SessionPage({ controllerFactory }: SessionPageProps) {
+  const [searchParams] = useSearchParams();
+  const songId = searchParams.get('song');
   const [controller, setController] = useState<SessionController | null>(null);
 
   useEffect(() => {
     let cancelled = false;
-    const created = controllerFactory();
+    const created = controllerFactory
+      ? controllerFactory()
+      : createSessionController({
+          loadSong: () => loadSessionSong({ songId }),
+        });
     void created.initialize();
     // La création est publiée hors du corps de l’effet pour éviter un rendu en cascade ;
     // en StrictMode, le premier contrôleur est annulé et libéré avant la microtâche.
@@ -377,7 +384,7 @@ export function SessionPage({ controllerFactory = defaultControllerFactory }: Se
       cancelled = true;
       void created.dispose();
     };
-  }, [controllerFactory]);
+  }, [controllerFactory, songId]);
 
   return (
     <div className="page session-page">

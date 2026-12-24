@@ -24,6 +24,8 @@ export interface SessionLoadDependencies {
   storageFactory?: () => Promise<Pick<SongStorage, 'getSong' | 'close'>>;
   fetchImpl?: typeof fetch;
   demoId?: string;
+  /** Identifiant de la chanson à charger ; absent ou démo = démo intégrée. */
+  songId?: string | null;
 }
 
 /** Erreur de chargement de la session avec message français prêt à afficher. */
@@ -126,6 +128,54 @@ export async function loadDemoSessionSong(
       'Impossible de charger la chanson de démonstration. Vérifiez les fichiers puis réessayez.',
       { cause: error },
     );
+  }
+}
+
+/**
+ * Charge la chanson demandée pour la session. Sans identifiant ou pour la démo,
+ * la démo est lue depuis IndexedDB puis les fichiers statiques. Pour une chanson
+ * importée, seule la bibliothèque locale est consultée (aucun repli distant).
+ */
+export async function loadSessionSong(
+  dependencies: SessionLoadDependencies = {},
+): Promise<LoadedSessionSong> {
+  const requested =
+    typeof dependencies.songId === 'string' && dependencies.songId.trim().length > 0
+      ? dependencies.songId.trim()
+      : null;
+  const demoId = dependencies.demoId ?? DEMO_SONG_ID;
+  if (requested === null || requested === demoId) {
+    return loadDemoSessionSong(dependencies);
+  }
+  const storageFactory =
+    dependencies.storageFactory ??
+    (() => openSongStorage() as Promise<Pick<SongStorage, 'getSong' | 'close'>>);
+  let storage: Pick<SongStorage, 'getSong' | 'close'> | null = null;
+  try {
+    storage = await storageFactory();
+    const stored = await storage.getSong(requested);
+    const loaded = buildLoadedSong(stored.chart, stored.audio, stored.lrcText, 'storage');
+    return { ...loaded, id: stored.id };
+  } catch (error) {
+    if (error instanceof SessionLoadError) throw error;
+    if (error instanceof Error && error.message.trim().length > 0) {
+      throw new SessionLoadError(
+        'LOAD_FAILED',
+        `Impossible de charger la chanson « ${requested} » depuis la bibliothèque locale : ${error.message}`,
+        { cause: error },
+      );
+    }
+    throw new SessionLoadError(
+      'LOAD_FAILED',
+      `Impossible de charger la chanson « ${requested} » depuis la bibliothèque locale.`,
+      { cause: error },
+    );
+  } finally {
+    try {
+      storage?.close();
+    } catch {
+      // Fermeture idempotente.
+    }
   }
 }
 

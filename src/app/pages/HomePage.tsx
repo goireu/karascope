@@ -1,6 +1,8 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { buttonClassName, Button, Modal } from '../../ui';
+import type { LibrarySectionProps } from '../library/LibrarySection';
+import { LibrarySection } from '../library/LibrarySection';
 import {
   IconArrowRight,
   IconLyrics,
@@ -21,7 +23,7 @@ const WAVE_BARS = [
   28, 44, 62, 38, 74, 52, 86, 64, 46, 78, 58, 90, 70, 48, 66, 82, 54, 40, 72, 60, 88, 50, 68, 36,
 ];
 
-export function HomePage() {
+export function HomePage({ storageFactory, storageManager }: LibrarySectionProps = {}) {
   const [demoOpen, setDemoOpen] = useState(false);
 
   return (
@@ -103,6 +105,8 @@ export function HomePage() {
           </div>
         </div>
       </section>
+
+      <LibrarySection storageFactory={storageFactory} storageManager={storageManager} />
 
       <section className="section" aria-labelledby="features-title">
         <div className="section__head">

@@ -26,7 +26,12 @@ export {
   DEMO_CHART_FILE,
   DEMO_DIRECTORY,
   DEMO_LRC_FILE,
+  DEMO_SONG_ARTIST,
+  DEMO_SONG_DURATION,
+  DEMO_SONG_FILE_NAME,
   DEMO_SONG_ID,
+  DEMO_SONG_TITLE,
+  isDemoSongId,
   fetchDemoSongDraft,
 } from './demo';
 export type { DemoSourceAssets } from './demo';

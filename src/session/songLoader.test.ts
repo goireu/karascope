@@ -1,7 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { Chart } from '../song/types';
 import { DEMO_AUDIO_FILE, DEMO_CHART_FILE, DEMO_LRC_FILE, DEMO_SONG_ID } from '../song/demo';
-import { loadDemoSessionSong, readAudioBytes, SessionLoadError } from './songLoader';
+import {
+  loadDemoSessionSong,
+  loadSessionSong,
+  readAudioBytes,
+  SessionLoadError,
+} from './songLoader';
 
 const CHART: Chart = {
   schemaVersion: 1,
@@ -138,5 +143,80 @@ describe('chargement de la chanson de session', () => {
   it('lit les octets audio d’un Blob', async () => {
     const bytes = await readAudioBytes(new Blob([new Uint8Array([1, 2, 3])]));
     expect(Array.from(new Uint8Array(bytes))).toEqual([1, 2, 3]);
+  });
+});
+
+describe('chargement d’une chanson choisie dans la bibliothèque', () => {
+  it('charge la chanson demandée depuis IndexedDB sans repli sur la démo', async () => {
+    const storedAudio = new Blob(['audio-local'], { type: 'audio/wav' });
+    const storageFactory = vi.fn(async () => ({
+      getSong: vi.fn(async (id: string) => ({
+        id,
+        chart: {
+          schemaVersion: 1 as const,
+          id,
+          title: 'Chanson importée',
+          artist: 'Artiste local',
+          duration: 12.5,
+          notes: [{ start: 0.5, end: 1.5, midi: 64 }],
+        },
+        audio: storedAudio,
+        lrcText: '[00:00.50]Bonjour',
+        audioFileName: 'locale.wav',
+        audioMimeType: 'audio/wav',
+        audioSize: storedAudio.size,
+        title: 'Chanson importée',
+        duration: 12.5,
+        createdAt: '',
+        updatedAt: '',
+      })),
+      close: vi.fn(),
+    }));
+    const fetchImpl = fakeFetch();
+    const loaded = await loadSessionSong({
+      songId: 'chanson-locale',
+      storageFactory,
+      fetchImpl,
+    });
+    expect(loaded).toMatchObject({
+      id: 'chanson-locale',
+      title: 'Chanson importée',
+      artist: 'Artiste local',
+      duration: 12.5,
+      source: 'storage',
+    });
+    expect(loaded.lyrics[0]?.text).toBe('Bonjour');
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
+  it('signale en français une chanson introuvable sans charger la démo', async () => {
+    const fetchImpl = fakeFetch();
+    await expect(
+      loadSessionSong({
+        songId: 'inconnue',
+        storageFactory: async () => ({
+          getSong: async () => {
+            throw new Error('introuvable');
+          },
+          close: vi.fn(),
+        }),
+        fetchImpl,
+      }),
+    ).rejects.toMatchObject({
+      name: 'SessionLoadError',
+      code: 'LOAD_FAILED',
+      message: expect.stringContaining('inconnue'),
+    });
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
+  it('utilise la démo pour un identifiant absent ou égal à la démo', async () => {
+    const loaded = await loadSessionSong({
+      songId: DEMO_SONG_ID,
+      storageFactory: failingStorage(),
+      fetchImpl: fakeFetch(),
+    });
+    expect(loaded.id).toBe(DEMO_SONG_ID);
+    expect(loaded.source).toBe('files');
   });
 });

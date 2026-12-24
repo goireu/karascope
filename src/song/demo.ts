@@ -7,6 +7,15 @@ export const DEMO_AUDIO_FILE = 'au-clair-de-la-lune.wav';
 export const DEMO_LRC_FILE = 'au-clair-de-la-lune.lrc';
 export const DEMO_CHART_FILE = 'au-clair-de-la-lune.chart.json';
 export const DEMO_DIRECTORY = 'demo';
+export const DEMO_SONG_TITLE = 'Au clair de la lune';
+export const DEMO_SONG_ARTIST = 'Traditionnel';
+export const DEMO_SONG_DURATION = 45;
+export const DEMO_SONG_FILE_NAME = DEMO_AUDIO_FILE;
+
+/** Vrai pour la chanson de démonstration intégrée, qui n'est pas supprimable dans la bibliothèque. */
+export function isDemoSongId(id: string): boolean {
+  return id === DEMO_SONG_ID;
+}
 
 export interface DemoSourceAssets {
   chart: unknown;
