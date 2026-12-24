@@ -26,11 +26,20 @@ export {
   DEVICE_ID_STORAGE_KEY,
   getOrCreateDeviceId,
   loadPreferences,
+  notifyPreferencesChanged,
   PREFERENCES_KEY_PREFIX,
   preferencesKey,
   resetPreferences,
   sanitizePreferences,
   savePreferences,
+  subscribePreferences,
   updatePreferences,
 } from './preferences';
-export type { OctaveShift, Preferences, PreferencesOptions } from './preferences';
+export type {
+  OctaveShift,
+  Preferences,
+  PreferencesListener,
+  PreferencesOptions,
+} from './preferences';
+export { clearLocalData, ONBOARDING_STORAGE_KEY } from './localData';
+export type { ClearLocalDataOptions } from './localData';

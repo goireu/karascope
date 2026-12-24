@@ -1,6 +1,7 @@
-import { render, screen, within } from '@testing-library/react';
+import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { updatePreferences } from '../storage';
 import { App } from './App';
 
 beforeEach(() => {
@@ -176,5 +177,22 @@ describe('App — modale de la démo', () => {
     await user.click(screen.getByRole('link', { name: 'Voir l’écran Session' }));
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(screen.getByRole('heading', { level: 1, name: 'Session de chant' })).toBeInTheDocument();
+  });
+});
+
+describe('App — préférences d’affichage globales (#40)', () => {
+  it('applique contraste et mouvement réduit à toute la coque immédiatement', () => {
+    window.localStorage.clear();
+    const { container } = render(<App />);
+    const shell = container.querySelector('.app-shell');
+    expect(shell).toHaveAttribute('data-high-contrast', 'false');
+    expect(shell).toHaveAttribute('data-reduced-motion', 'false');
+
+    act(() => {
+      updatePreferences({ highContrast: true, reducedMotion: true });
+    });
+    expect(shell).toHaveAttribute('data-high-contrast', 'true');
+    expect(shell).toHaveAttribute('data-reduced-motion', 'true');
+    window.localStorage.clear();
   });
 });

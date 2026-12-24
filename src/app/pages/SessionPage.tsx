@@ -4,7 +4,7 @@ import { midiToPitch } from '../../audio/pitchPostprocess';
 import { createSessionController, type SessionController } from '../../session/controller';
 import { loadSessionSong } from '../../session/songLoader';
 import { sessionStatusLabel } from '../../session/state';
-import { loadPreferences } from '../../storage';
+import { loadPreferences, subscribePreferences, type Preferences } from '../../storage';
 import { Button, buttonClassName } from '../../ui';
 import { JustesseIndicator } from '../session/JustesseIndicator';
 import { LyricsPanel } from '../session/LyricsPanel';
@@ -43,13 +43,16 @@ function SessionScreen({ controller }: SessionScreenProps) {
     controller.getSnapshot,
   );
   const prefersReducedMotion = usePrefersReducedMotion();
-  const [preferences] = useState(() => {
+  const [preferences, setPreferences] = useState<Preferences | null>(() => {
     try {
       return loadPreferences();
     } catch {
       return null;
     }
   });
+
+  useEffect(() => subscribePreferences(setPreferences), []);
+
   const reducedMotion = prefersReducedMotion || Boolean(preferences?.reducedMotion);
   const highContrast = Boolean(preferences?.highContrast);
 

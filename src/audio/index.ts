@@ -3,6 +3,7 @@
  * détection de hauteur YIN, post-traitement, transport, latence et moteur du Tuner.
  */
 export * from './audioPipeline';
+export * from './inputDevices';
 export * from './latency';
 export * from './micCapture';
 export * from './pitchDetector';

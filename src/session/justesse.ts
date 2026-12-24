@@ -132,7 +132,7 @@ export class JustesseEvaluator {
 
   private sanitizeTolerance(value: number): number {
     if (!finiteNumber(value)) return 35;
-    return clamp(value, 5, 50);
+    return clamp(value, 10, 50);
   }
 
   getToleranceCents(): number {

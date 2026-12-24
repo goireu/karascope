@@ -60,6 +60,13 @@ class FakeTransport implements SessionTransportLike {
   pauseCalls = 0;
   seekCalls: number[] = [];
   disposeCalls = 0;
+  volume = 0.8;
+  volumeCalls: number[] = [];
+
+  setVolume(value: number): void {
+    this.volume = Math.min(1, Math.max(0, value));
+    this.volumeCalls.push(value);
+  }
   private listeners = new Set<(event: { type: string; snapshot?: TransportSnapshot }) => void>();
 
   async load(data: ArrayBuffer): Promise<void> {
@@ -136,6 +143,7 @@ class FakeMicrophone {
   active = false;
   startCalls = 0;
   stopCalls = 0;
+  changeDeviceCalls: Array<string | undefined> = [];
   snapshot: MicrophoneSnapshot = {
     status: 'idle',
     error: null,
@@ -176,8 +184,9 @@ class FakeMicrophone {
     this.update({ status: 'idle', error: null });
   }
 
-  async changeDevice(): Promise<void> {
-    // Implémentation factice.
+  async changeDevice(deviceId?: string): Promise<void> {
+    this.changeDeviceCalls.push(deviceId);
+    this.update({ deviceId: deviceId ?? 'default' });
   }
 
   async refreshDevices(): Promise<AudioInputDevice[]> {
@@ -821,6 +830,76 @@ describe('SessionController — erreurs micro et visibilité', () => {
 });
 
 describe('SessionController — réglages et fin de vie', () => {
+  it('applique immédiatement les préférences externes à la session ouverte', async () => {
+    let notify: ((preferences: Preferences) => void) | null = null;
+    const env = createEnv({
+      preferencesSubscriber: (listener) => {
+        notify = listener;
+        return () => {
+          notify = null;
+        };
+      },
+    });
+    await enterPlaying(env);
+    expect(notify).not.toBeNull();
+    notify!({
+      ...DEFAULT_PREFS,
+      inputDeviceId: 'mic-usb',
+      musicVolume: 0.25,
+      micSensitivity: 0.9,
+      latencyOffsetMs: 150,
+      octaveShift: 12,
+      toleranceCents: 20,
+      showOriginalPitchCurve: false,
+      highContrast: true,
+      reducedMotion: true,
+    });
+    await Promise.resolve();
+    await Promise.resolve();
+    const snapshot = env.controller.getSnapshot();
+    expect(env.transport.volume).toBe(0.25);
+    expect(env.tracker.sensitivity).toBe(0.9);
+    expect(env.microphone.changeDeviceCalls).toEqual(['mic-usb']);
+    expect(snapshot).toMatchObject({
+      musicVolume: 0.25,
+      micSensitivity: 0.9,
+      latencyOffsetMs: 150,
+      octaveMode: 12,
+      effectiveOctaveShift: 12,
+      toleranceCents: 20,
+      showOriginalPitchCurve: false,
+    });
+    expect(env.controller.getLiveSnapshot().justesse.toleranceCents).toBe(20);
+    expect(env.preferencePatchCalls).toEqual([]);
+    await env.controller.dispose();
+    expect(notify).toBeNull();
+  });
+
+  it('relit les préférences à la demande et lors du chargement sans redémarrage', async () => {
+    const env = createEnv();
+    await env.controller.initialize();
+    env.setPrefs({
+      musicVolume: 0.4,
+      micSensitivity: 0.3,
+      latencyOffsetMs: -100,
+      octaveShift: -12,
+      toleranceCents: 15,
+      showOriginalPitchCurve: false,
+    });
+    env.controller.reloadPreferences();
+    expect(env.transport.volume).toBe(0.4);
+    expect(env.tracker.sensitivity).toBe(0.3);
+    expect(env.controller.getSnapshot()).toMatchObject({
+      musicVolume: 0.4,
+      micSensitivity: 0.3,
+      latencyOffsetMs: -100,
+      octaveMode: -12,
+      toleranceCents: 15,
+      showOriginalPitchCurve: false,
+    });
+    await env.controller.dispose();
+  });
+
   it('persiste les réglages de courbe, octave et tolérance', async () => {
     const env = createEnv();
     await env.controller.initialize();

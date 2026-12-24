@@ -6,6 +6,7 @@ import {
   type TransportAudioContextLike,
   type TransportBufferSourceLike,
   type TransportEvent,
+  type TransportGainNodeLike,
 } from './transport';
 
 class FakeSource implements TransportBufferSourceLike {
@@ -336,5 +337,65 @@ describe('AudioTransport — lecture, pause, reprise et position', () => {
     context.resume.mockRejectedValueOnce(new Error('bloqué'));
     await expect(transport.play()).rejects.toMatchObject({ code: 'AUDIO_CONTEXT_ERROR' });
     expect(transport.getState()).toBe('error');
+  });
+});
+
+class FakeGain implements TransportGainNodeLike {
+  gain = {
+    value: 0.8,
+    setValueAtTime: vi.fn((value: number) => {
+      this.gain.value = value;
+    }),
+  };
+  connect = vi.fn();
+  disconnect = vi.fn();
+}
+
+class FakeGainContext extends FakeAudioContext {
+  gains: FakeGain[] = [];
+  createGain = vi.fn((): TransportGainNodeLike => {
+    const gain = new FakeGain();
+    this.gains.push(gain);
+    return gain;
+  });
+}
+
+describe('AudioTransport — volume de la musique (#40)', () => {
+  it('applique le volume via un GainNode sans interrompre la lecture', async () => {
+    const context = new FakeGainContext();
+    const transport = new AudioTransport({ audioContext: context });
+    context.decodeAudioData.mockResolvedValueOnce({ duration: 8 });
+    await transport.load(new ArrayBuffer(2));
+    transport.setVolume(0.35);
+    expect(transport.getVolume()).toBe(0.35);
+    await transport.play();
+    const gain = context.gains[0];
+    expect(gain).toBeDefined();
+    expect(gain?.gain.value).toBe(0.35);
+    expect(gain?.connect).toHaveBeenCalledWith(context.destination);
+    expect(lastSource(context).connect).toHaveBeenCalledWith(gain);
+
+    transport.setVolume(0.9);
+    expect(gain?.gain.value).toBe(0.9);
+    expect(gain?.gain.setValueAtTime).toHaveBeenCalledWith(0.9, 0);
+
+    transport.setVolume(4);
+    expect(transport.getVolume()).toBe(1);
+    transport.setVolume(-3);
+    expect(transport.getVolume()).toBe(0);
+    transport.setVolume(Number.NaN);
+    expect(transport.getVolume()).toBe(0);
+
+    await transport.dispose();
+    expect(gain?.disconnect).toHaveBeenCalled();
+  });
+
+  it('reste fonctionnel sans createGain et borne le volume sans GainNode', async () => {
+    const { context, transport } = createTransport();
+    await transport.load(new ArrayBuffer(2));
+    transport.setVolume(0.4);
+    expect(transport.getVolume()).toBe(0.4);
+    await transport.play();
+    expect(lastSource(context).connect).toHaveBeenCalledWith(context.destination);
   });
 });

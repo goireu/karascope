@@ -133,7 +133,7 @@ export function JustesseIndicator({ controller }: JustesseIndicatorProps) {
           id="session-tolerance"
           className="session-range"
           type="range"
-          min={5}
+          min={10}
           max={50}
           step={5}
           value={reading.toleranceCents}

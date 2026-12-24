@@ -1,5 +1,6 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
+import { loadPreferences, subscribePreferences } from '../../storage';
 import { NAV_ITEMS, pageTitleForPath } from '../routes';
 import { IconHome, IconMic, IconSliders } from './icons';
 
@@ -49,10 +50,13 @@ export function AppShell() {
   const mainRef = useRef<HTMLElement>(null);
   const previousPathname = useRef(location.pathname);
   const title = pageTitleForPath(location.pathname);
+  const [preferences, setPreferences] = useState(() => loadPreferences());
 
   useEffect(() => {
     document.title = `${title} — Karascope`;
   }, [title]);
+
+  useEffect(() => subscribePreferences(setPreferences), []);
 
   useEffect(() => {
     // Au premier chargement, le focus reste sur le document (le lien d'évitement est le
@@ -64,7 +68,11 @@ export function AppShell() {
   }, [location.pathname]);
 
   return (
-    <div className="app-shell">
+    <div
+      className="app-shell"
+      data-reduced-motion={preferences.reducedMotion ? 'true' : 'false'}
+      data-high-contrast={preferences.highContrast ? 'true' : 'false'}
+    >
       <a className="skip-link" href="#contenu">
         Aller au contenu principal
       </a>

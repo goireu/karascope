@@ -16,10 +16,13 @@ import { RobustPitchTracker, type RobustPitchOutput } from '../audio/robustPitch
 import { AudioTransport, TransportError } from '../audio/transport';
 import type { TransportSnapshot } from '../audio/transport';
 import {
+  DEFAULT_PREFERENCES,
   loadPreferences,
+  subscribePreferences,
   updatePreferences,
   type OctaveShift,
   type Preferences,
+  type PreferencesListener,
 } from '../storage/preferences';
 import type { LyricsLine, PitchPoint, TargetNote } from '../song/types';
 import {
@@ -58,6 +61,8 @@ export interface SessionTransportLike {
   seek(seconds: number): void;
   stop(): void;
   dispose(): void | Promise<void>;
+  setVolume?(volume: number): void;
+  getVolume?(): number;
   getState(): string;
   getPosition(): number;
   getDuration(): number;
@@ -96,6 +101,9 @@ export interface SessionSnapshot {
   justesse: JustesseReading;
   showOriginalPitchCurve: boolean;
   toleranceCents: number;
+  musicVolume: number;
+  micSensitivity: number;
+  latencyOffsetMs: number;
   microphoneActive: boolean;
   microphonePermission: string;
   inputDevices: readonly AudioInputDevice[];
@@ -139,6 +147,7 @@ export interface SessionControllerDependencies {
   tracker?: RobustPitchTracker;
   preferencesLoader?: () => Preferences;
   preferencesUpdater?: (patch: Partial<Preferences>) => Preferences;
+  preferencesSubscriber?: (listener: PreferencesListener) => () => void;
   now?: () => number;
   countdownStepMs?: number;
   tickIntervalMs?: number;
@@ -258,6 +267,8 @@ export class SessionController {
   private readonly loadSong: () => Promise<LoadedSessionSong>;
   private readonly preferencesLoader: () => Preferences;
   private readonly preferencesUpdater: (patch: Partial<Preferences>) => Preferences;
+  private readonly preferencesSubscriber: (listener: PreferencesListener) => () => void;
+  private unsubscribePreferences: () => void = () => undefined;
   private readonly now: () => number;
   private readonly countdownStepMs: number;
   private readonly tickIntervalMs: number;
@@ -290,6 +301,9 @@ export class SessionController {
   private octaveMode: OctaveShift = 'auto';
   private showOriginalPitchCurve = true;
   private latencyOffsetMs = 0;
+  private musicVolume = DEFAULT_PREFERENCES.musicVolume;
+  private micSensitivity = DEFAULT_PREFERENCES.micSensitivity;
+  private inputDeviceId: string | null = null;
   private justesseReading: JustesseReading = DEFAULT_JUSTESSE;
   private lastVoice: RobustPitchOutput | null = null;
   private lastReliableVoicePosition = 0;
@@ -323,6 +337,9 @@ export class SessionController {
     this.preferencesLoader = dependencies.preferencesLoader ?? (() => loadPreferences());
     this.preferencesUpdater =
       dependencies.preferencesUpdater ?? ((patch) => updatePreferences(patch));
+    this.preferencesSubscriber =
+      dependencies.preferencesSubscriber ??
+      (dependencies.preferencesLoader ? () => () => undefined : subscribePreferences);
     this.now = dependencies.now ?? defaultNowMs;
     this.countdownStepMs =
       finite(dependencies.countdownStepMs) && dependencies.countdownStepMs > 0
@@ -333,10 +350,22 @@ export class SessionController {
         ? dependencies.tickIntervalMs
         : 50;
 
-    this.applyPreferences();
+    const initialPreferences = this.readPreferencesSafely();
+    this.musicVolume = initialPreferences.musicVolume;
+    this.micSensitivity = initialPreferences.micSensitivity;
+    this.inputDeviceId = initialPreferences.inputDeviceId;
+    this.octaveMode = initialPreferences.octaveShift;
+    this.showOriginalPitchCurve = initialPreferences.showOriginalPitchCurve;
+    this.latencyOffsetMs = initialPreferences.latencyOffsetMs;
+    try {
+      this.transport.setVolume?.(this.musicVolume);
+    } catch {
+      // Volume ignoré si le transport simulé ne le prend pas en charge.
+    }
+    this.tracker.setSensitivity(this.micSensitivity);
     this.octaveTracker = new OctaveShiftTracker({ mode: this.octaveMode });
     this.justesse = new JustesseEvaluator({
-      toleranceCents: this.preferencesLoader().toleranceCents,
+      toleranceCents: initialPreferences.toleranceCents,
       now: this.now,
     });
     this.justesseReading = {
@@ -368,18 +397,86 @@ export class SessionController {
     this.liveSnapshot = this.buildSnapshot();
     this.coarseSnapshot = this.liveSnapshot;
     this.coarseSignature = this.computeCoarseSignature(this.liveSnapshot);
+    this.unsubscribePreferences = this.preferencesSubscriber((preferences) => {
+      this.applyPreferences(preferences);
+    });
   }
 
-  private applyPreferences(): void {
+  private readPreferencesSafely(): Preferences {
     try {
-      const preferences = this.preferencesLoader();
-      this.octaveMode = preferences.octaveShift;
-      this.showOriginalPitchCurve = preferences.showOriginalPitchCurve;
-      this.latencyOffsetMs = preferences.latencyOffsetMs;
+      return this.preferencesLoader();
     } catch {
-      this.octaveMode = 'auto';
-      this.showOriginalPitchCurve = true;
-      this.latencyOffsetMs = 0;
+      return { ...DEFAULT_PREFERENCES };
+    }
+  }
+
+  /** Applique immédiatement les préférences à la session ouverte (volume, micro, octave, tolérance...). */
+  applyPreferences(preferences?: Preferences): void {
+    if (this.disposed) return;
+    const next = preferences ?? this.readPreferencesSafely();
+    const previousDevice = this.inputDeviceId;
+    this.musicVolume = finite(next.musicVolume) ? clamp(next.musicVolume, 0, 1) : 0.8;
+    this.micSensitivity = finite(next.micSensitivity) ? clamp(next.micSensitivity, 0, 1) : 0.5;
+    this.inputDeviceId = next.inputDeviceId;
+    this.octaveMode = next.octaveShift;
+    this.showOriginalPitchCurve = Boolean(next.showOriginalPitchCurve);
+    this.latencyOffsetMs = finite(next.latencyOffsetMs) ? next.latencyOffsetMs : 0;
+    try {
+      this.transport.setVolume?.(this.musicVolume);
+    } catch {
+      // Volume ignoré si le transport ne le prend pas en charge.
+    }
+    try {
+      this.tracker.setSensitivity(this.micSensitivity);
+    } catch {
+      // Le tracker simulé peut ne pas exposer de sensibilité.
+    }
+    try {
+      this.octaveTracker.setMode(this.octaveMode);
+    } catch {
+      // Initialisation en cours.
+    }
+    try {
+      this.justesse.setToleranceCents(next.toleranceCents);
+      this.justesseReading = {
+        ...this.justesseReading,
+        toleranceCents: this.justesse.getToleranceCents(),
+      };
+    } catch {
+      // Initialisation en cours.
+    }
+    if (previousDevice !== this.inputDeviceId && this.microphoneActive) {
+      void this.switchMicrophoneDevice(this.inputDeviceId);
+    }
+    this.refresh(true);
+  }
+
+  /** Relit les préférences persistées et les applique sans redémarrer la session. */
+  reloadPreferences(): void {
+    this.applyPreferences(this.readPreferencesSafely());
+  }
+
+  private async switchMicrophoneDevice(deviceId: string | null): Promise<void> {
+    if (
+      this.disposed ||
+      !this.microphoneActive ||
+      typeof this.microphone.changeDevice !== 'function'
+    ) {
+      return;
+    }
+    try {
+      await this.pipeline.stop();
+      await this.microphone.changeDevice(deviceId ?? undefined);
+      if (this.disposed || !this.microphoneActive) return;
+      const stream = this.microphone.getStream();
+      if (!stream) throw new MicrophoneError('NO_DEVICE');
+      await this.pipeline.start(stream, {
+        audioContext: this.microphone.getAudioContext() ?? undefined,
+      });
+      this.tracker.reset();
+      this.tracker.setSensitivity(this.micSensitivity);
+    } catch (error) {
+      if (this.microphoneActive) this.handleMicrophoneLost(error);
     }
   }
 
@@ -434,6 +531,9 @@ export class SessionController {
       snapshot.effectiveOctaveShift,
       snapshot.showOriginalPitchCurve,
       snapshot.toleranceCents,
+      snapshot.musicVolume,
+      snapshot.micSensitivity,
+      snapshot.latencyOffsetMs,
       snapshot.justesse.state,
       snapshot.justesse.rawState,
       snapshot.justesse.pending,
@@ -507,6 +607,9 @@ export class SessionController {
       },
       showOriginalPitchCurve: this.showOriginalPitchCurve,
       toleranceCents: this.justesse.getToleranceCents(),
+      musicVolume: this.musicVolume,
+      micSensitivity: this.micSensitivity,
+      latencyOffsetMs: this.latencyOffsetMs,
       microphoneActive: this.microphoneActive,
       microphonePermission: this.microphonePermission,
       inputDevices: this.inputDevices,
@@ -563,9 +666,7 @@ export class SessionController {
       this.pitchCurve = [...(loaded.chart.pitchCurve ?? [])];
       this.range = computePitchRange(this.sortedNotes);
       this.resetTracking();
-      this.applyPreferences();
-      this.octaveTracker.setMode(this.octaveMode);
-      this.justesse.setToleranceCents(this.preferencesLoader().toleranceCents);
+      this.applyPreferences(this.readPreferencesSafely());
       this.state = reduceSessionState(this.state, { type: 'load-success' });
       this.refresh(true);
     } catch (error) {
@@ -609,8 +710,7 @@ export class SessionController {
     try {
       // Attend la libération éventuelle d’un micro perdu avant d’en rouvrir un.
       await this.microphoneCleanup;
-      const prefs = this.preferencesLoader();
-      const deviceId = prefs.inputDeviceId ?? undefined;
+      const deviceId = this.inputDeviceId ?? undefined;
       await this.microphone.start(deviceId);
       const stream = this.microphone.getStream();
       if (!stream) {
@@ -624,7 +724,7 @@ export class SessionController {
       this.microphonePermission = this.microphone.getSnapshot().permission;
       this.inputDevices = [...this.microphone.getSnapshot().devices];
       this.tracker.reset();
-      this.tracker.setSensitivity(prefs.micSensitivity);
+      this.tracker.setSensitivity(this.micSensitivity);
       return true;
     } catch (error) {
       this.microphoneActive = false;
@@ -1137,6 +1237,7 @@ export class SessionController {
     this.unsubscribeMicrophone();
     this.unsubscribeFrames();
     this.unsubscribePipelineErrors();
+    this.unsubscribePreferences();
     await this.scheduleCleanupMicrophone();
     try {
       await this.transport.dispose();

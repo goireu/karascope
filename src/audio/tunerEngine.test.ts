@@ -187,21 +187,40 @@ function createFrame(
   };
 }
 
-function createHarness(preferences: Partial<Preferences> = {}) {
+function createHarness(
+  preferences: Partial<Preferences> = {},
+  options: { subscribe?: boolean } = {},
+) {
   const microphone = new FakeMicrophone();
   microphone.setDevices([
     { deviceId: 'default', label: 'Micro par défaut', isDefault: true },
     { deviceId: 'mic-usb', label: 'Micro USB', isDefault: false },
   ]);
   const pipeline = new FakePipeline();
+  let currentPreferences: Preferences = { ...DEFAULT_PREFERENCES, ...preferences };
+  let notify: ((preferences: Preferences) => void) | null = null;
   const engine = new TunerEngine({
     microphone,
     pipeline,
-    preferencesLoader: () => ({ ...DEFAULT_PREFERENCES, ...preferences }),
+    preferencesLoader: () => currentPreferences,
+    ...(options.subscribe
+      ? {
+          preferencesSubscriber: (listener: (preferences: Preferences) => void) => {
+            notify = listener;
+            return () => {
+              notify = null;
+            };
+          },
+        }
+      : {}),
   });
+  const emitPreferences = (patch: Partial<Preferences>) => {
+    currentPreferences = { ...currentPreferences, ...patch };
+    notify?.(currentPreferences);
+  };
   const snapshots: TunerSnapshot[] = [];
   engine.subscribe((snapshot) => snapshots.push(snapshot));
-  return { microphone, pipeline, engine, snapshots };
+  return { microphone, pipeline, engine, snapshots, emitPreferences };
 }
 
 describe('TunerEngine — initialisation et démarrage explicite', () => {
@@ -433,6 +452,49 @@ describe('TunerEngine — erreurs, reprise et périphériques', () => {
     await Promise.all([starting, stopping]);
     expect(engine.getSnapshot().status).toBe('idle');
     expect(pipeline.start).not.toHaveBeenCalled();
+  });
+
+  it('applique immédiatement la sensibilité et le périphérique des préférences externes', async () => {
+    const { engine, microphone, emitPreferences } = createHarness({}, { subscribe: true });
+    await engine.initialize();
+    expect(engine.getSnapshot().selectedDeviceId).toBeNull();
+
+    emitPreferences({ micSensitivity: 0.85, inputDeviceId: 'mic-usb' });
+    await Promise.resolve();
+    expect(engine.getSnapshot().sensitivity).toBe(0.85);
+    expect(engine.getSnapshot().selectedDeviceId).toBe('mic-usb');
+    const tracker = (engine as unknown as { tracker: { getSensitivity(): number } }).tracker;
+    expect(tracker.getSensitivity()).toBe(0.85);
+
+    await engine.start();
+    expect(microphone.startCalls).toEqual(['mic-usb']);
+
+    emitPreferences({ micSensitivity: 0.25, inputDeviceId: 'mic-usb' });
+    expect(engine.getSnapshot().sensitivity).toBe(0.25);
+    expect(tracker.getSensitivity()).toBe(0.25);
+    await engine.dispose();
+  });
+
+  it('enregistre le périphérique choisi dans les préférences de l’appareil', async () => {
+    const updates: Partial<Preferences>[] = [];
+    const microphone = new FakeMicrophone();
+    const pipeline = new FakePipeline();
+    const engine = new TunerEngine({
+      microphone,
+      pipeline,
+      preferencesLoader: () => ({ ...DEFAULT_PREFERENCES }),
+      preferencesUpdater: (patch) => {
+        updates.push(patch);
+        return { ...DEFAULT_PREFERENCES, ...patch };
+      },
+    });
+    await engine.selectDevice('mic-usb');
+    expect(updates).toEqual([{ inputDeviceId: 'mic-usb' }]);
+    await engine.selectDevice('mic-usb');
+    expect(updates).toHaveLength(1);
+    await engine.selectDevice(null);
+    expect(updates).toEqual([{ inputDeviceId: 'mic-usb' }, { inputDeviceId: null }]);
+    await engine.dispose();
   });
 
   it('libère tous les abonnements et ressources au dispose', async () => {

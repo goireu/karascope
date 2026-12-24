@@ -10,6 +10,7 @@ import {
   resetPreferences,
   sanitizePreferences,
   savePreferences,
+  subscribePreferences,
   updatePreferences,
   type Preferences,
 } from './index';
@@ -90,7 +91,7 @@ describe('préférences — valeurs par défaut et nettoyage', () => {
       micSensitivity: 0.25,
       latencyOffsetMs: -500,
       octaveShift: -12,
-      toleranceCents: 5,
+      toleranceCents: 10,
       showOriginalPitchCurve: 'oui',
       reducedMotion: true,
       highContrast: 1,
@@ -102,7 +103,7 @@ describe('préférences — valeurs par défaut et nettoyage', () => {
       micSensitivity: 0.25,
       latencyOffsetMs: DEFAULT_PREFERENCES.latencyOffsetMs,
       octaveShift: -12,
-      toleranceCents: 5,
+      toleranceCents: 10,
       showOriginalPitchCurve: DEFAULT_PREFERENCES.showOriginalPitchCurve,
       reducedMotion: true,
       highContrast: DEFAULT_PREFERENCES.highContrast,
@@ -123,10 +124,13 @@ describe('préférences — valeurs par défaut et nettoyage', () => {
         octaveShift: 12,
       }),
     ).toMatchObject({ latencyOffsetMs: 400, toleranceCents: 50, octaveShift: 12 });
+    expect(sanitizePreferences({ ...base, toleranceCents: 10 })).toMatchObject({
+      toleranceCents: 10,
+    });
     expect(sanitizePreferences({ ...base, latencyOffsetMs: 401 })).toMatchObject({
       latencyOffsetMs: 0,
     });
-    expect(sanitizePreferences({ ...base, toleranceCents: 4 })).toMatchObject({
+    expect(sanitizePreferences({ ...base, toleranceCents: 9 })).toMatchObject({
       toleranceCents: 35,
     });
     expect(sanitizePreferences({ ...base, toleranceCents: 51 })).toMatchObject({
@@ -240,5 +244,27 @@ describe('préférences — persistance par appareil', () => {
     const deviceId = getOrCreateDeviceId(storage);
     expect(deviceId.trim().length).toBeGreaterThan(0);
     expect(storage.getItem(DEVICE_ID_STORAGE_KEY)).toBe(deviceId);
+  });
+});
+
+describe('préférences — notifications de changement', () => {
+  it('notifie les abonnés à l’enregistrement et à la réinitialisation puis se désabonne', () => {
+    const storage = new MemoryStorage();
+    const options = { storage, deviceId: 'appareil-a' };
+    const received: Preferences[] = [];
+    const unsubscribe = subscribePreferences((preferences) => received.push(preferences));
+
+    const updated = updatePreferences({ musicVolume: 0.35, highContrast: true }, options);
+    expect(received).toEqual([updated]);
+    // L'instantané reçu est une copie défensive.
+    expect(received[0]).not.toBe(updated);
+
+    resetPreferences(options);
+    expect(received).toHaveLength(2);
+    expect(received[1]).toEqual(DEFAULT_PREFERENCES);
+
+    unsubscribe();
+    updatePreferences({ musicVolume: 0.5 }, options);
+    expect(received).toHaveLength(2);
   });
 });

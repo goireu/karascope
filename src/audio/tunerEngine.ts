@@ -4,7 +4,13 @@ import {
   type AudioPipelineFrame,
   type AudioPipelineStartOptions,
 } from './audioPipeline';
-import { loadPreferences, type Preferences } from '../storage/preferences';
+import {
+  loadPreferences,
+  subscribePreferences,
+  updatePreferences,
+  type Preferences,
+  type PreferencesListener,
+} from '../storage/preferences';
 import {
   createMicrophoneCapture,
   MicrophoneError,
@@ -88,6 +94,8 @@ export interface TunerEngineDependencies {
   pipeline?: TunerPipelineLike;
   tracker?: RobustPitchTracker;
   preferencesLoader?: () => Preferences;
+  preferencesUpdater?: (patch: Partial<Preferences>) => Preferences;
+  preferencesSubscriber?: (listener: PreferencesListener) => () => void;
 }
 
 /** Convertit une erreur connue en message français prêt à afficher dans le Tuner. */
@@ -129,6 +137,9 @@ export class TunerEngine implements TunerController {
   private readonly pipeline: TunerPipelineLike;
   private readonly tracker: RobustPitchTracker;
   private readonly preferencesLoader: () => Preferences;
+  private readonly preferencesUpdater: (patch: Partial<Preferences>) => Preferences;
+  private readonly preferencesSubscriber: (listener: PreferencesListener) => () => void;
+  private unsubscribePreferences: () => void = () => undefined;
   private readonly unsubscribeCapture: () => void;
   private readonly unsubscribeFrames: () => void;
   private readonly unsubscribePipelineErrors: () => void;
@@ -154,6 +165,11 @@ export class TunerEngine implements TunerController {
     this.pipeline = pipeline;
     this.tracker = dependencies.tracker ?? new RobustTracker();
     this.preferencesLoader = dependencies.preferencesLoader ?? defaultPreferencesLoader;
+    this.preferencesUpdater =
+      dependencies.preferencesUpdater ?? ((patch) => updatePreferences(patch));
+    this.preferencesSubscriber =
+      dependencies.preferencesSubscriber ??
+      (dependencies.preferencesLoader ? () => () => undefined : subscribePreferences);
 
     this.unsubscribeCapture = this.microphone.subscribe((snapshot) => {
       this.handleMicrophoneSnapshot(snapshot);
@@ -164,6 +180,21 @@ export class TunerEngine implements TunerController {
     this.unsubscribePipelineErrors = this.pipeline.onError((error) => {
       this.handlePipelineError(error);
     });
+    this.unsubscribePreferences = this.preferencesSubscriber((preferences) => {
+      this.applyPreferences(preferences);
+    });
+  }
+
+  /** Applique immédiatement sensibilité et périphérique aux réglages persistés. */
+  applyPreferences(preferences: Preferences): void {
+    if (this.disposed) return;
+    this.sensitivity = clampSensitivity(preferences.micSensitivity);
+    this.tracker.setSensitivity(this.sensitivity);
+    if (preferences.inputDeviceId !== this.selectedDeviceId) {
+      void this.selectDevice(preferences.inputDeviceId, { persist: false });
+      return;
+    }
+    this.emit();
   }
 
   getSnapshot(): TunerSnapshot {
@@ -206,6 +237,9 @@ export class TunerEngine implements TunerController {
     try {
       const preferences = this.preferencesLoader();
       this.sensitivity = clampSensitivity(preferences.micSensitivity);
+      if (this.selectedDeviceId === null && preferences.inputDeviceId !== null) {
+        this.selectedDeviceId = preferences.inputDeviceId;
+      }
     } catch {
       this.sensitivity = 0.5;
     }
@@ -341,10 +375,18 @@ export class TunerEngine implements TunerController {
   }
 
   /** Change de périphérique ; si le micro tourne, l'ancien flux est arrêté avant le nouveau. */
-  async selectDevice(deviceId: string | null): Promise<void> {
+  async selectDevice(deviceId: string | null, options: { persist?: boolean } = {}): Promise<void> {
     if (this.disposed) return;
     const normalized = typeof deviceId === 'string' && deviceId.trim().length > 0 ? deviceId : null;
+    const changed = normalized !== this.selectedDeviceId;
     this.selectedDeviceId = normalized;
+    if (changed && options.persist !== false) {
+      try {
+        this.preferencesUpdater({ inputDeviceId: normalized });
+      } catch {
+        // Le changement reste actif pour la session même si le stockage échoue.
+      }
+    }
     this.emit();
     if (this.status !== 'listening') return;
 
@@ -464,6 +506,7 @@ export class TunerEngine implements TunerController {
     this.unsubscribeCapture();
     this.unsubscribeFrames();
     this.unsubscribePipelineErrors();
+    this.unsubscribePreferences();
     this.listeners.clear();
     try {
       await this.stop();

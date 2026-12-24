@@ -1,15 +1,15 @@
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { loadLatencyOffsetMs } from '../../audio/latency';
 import { loadPreferences } from '../../storage';
 import { SettingsPage } from './SettingsPage';
 
-function renderSettings() {
+function renderSettings(props: Parameters<typeof SettingsPage>[0] = {}) {
   return render(
     <MemoryRouter>
-      <SettingsPage />
+      <SettingsPage {...props} />
     </MemoryRouter>,
   );
 }
@@ -73,7 +73,7 @@ describe('SettingsPage — latence et sensibilité', () => {
 });
 
 describe('SettingsPage — justesse, octave et courbe d’origine', () => {
-  it('enregistre la tolérance dans [5, 50], l’octave et la courbe, puis les relit', async () => {
+  it('enregistre la tolérance dans [10, 50], l’octave et la courbe, puis les relit', async () => {
     const user = userEvent.setup();
     const { unmount } = renderSettings();
     const tolerance = screen.getByLabelText('Tolérance de la zone juste');
@@ -94,8 +94,8 @@ describe('SettingsPage — justesse, octave et courbe d’origine', () => {
     await user.clear(tolerance);
     await user.type(tolerance, '1');
     await user.tab();
-    expect(loadPreferences().toleranceCents).toBe(5);
-    expect(tolerance).toHaveValue(5);
+    expect(loadPreferences().toleranceCents).toBe(10);
+    expect(tolerance).toHaveValue(10);
 
     const octave = screen.getByLabelText('Comparaison à l’octave');
     expect(octave).toHaveValue('auto');
@@ -111,8 +111,160 @@ describe('SettingsPage — justesse, octave et courbe d’origine', () => {
 
     unmount();
     renderSettings();
-    expect(screen.getByLabelText('Tolérance de la zone juste')).toHaveValue(5);
+    expect(screen.getByLabelText('Tolérance de la zone juste')).toHaveValue(10);
     expect(screen.getByLabelText('Comparaison à l’octave')).toHaveValue('-12');
     expect(screen.getByLabelText(/Afficher la voix d’origine/)).not.toBeChecked();
+  });
+});
+
+describe('SettingsPage — audio complet, affichage et application immédiate (#40)', () => {
+  it('liste les micros, enregistre périphérique, volume, contraste et mouvement réduit puis les relit', async () => {
+    const user = userEvent.setup();
+    const enumerateDevices = vi.fn(async () => [
+      { deviceId: 'default', kind: 'audioinput', label: 'Micro par défaut' },
+      { deviceId: 'mic-usb', kind: 'audioinput', label: 'Micro USB' },
+      { deviceId: 'cam', kind: 'videoinput', label: 'Caméra' },
+    ]);
+    const { unmount } = renderSettings({ enumerateDevices });
+    const device = screen.getByLabelText('Périphérique d’entrée');
+    await waitFor(() =>
+      expect(within(device).getByRole('option', { name: 'Micro USB' })).toBeInTheDocument(),
+    );
+    expect(within(device).queryByRole('option', { name: 'Caméra' })).not.toBeInTheDocument();
+    await user.selectOptions(device, 'mic-usb');
+    expect(loadPreferences().inputDeviceId).toBe('mic-usb');
+
+    const volume = screen.getByLabelText('Volume de la musique');
+    expect(volume).toHaveValue('0.8');
+    fireEvent.change(volume, { target: { value: '0.3' } });
+    expect(loadPreferences().musicVolume).toBe(0.3);
+    expect(screen.getByText(/Volume enregistré : 30 %/)).toBeInTheDocument();
+
+    const contrast = screen.getByLabelText('Contraste renforcé');
+    expect(contrast).not.toBeChecked();
+    await user.click(contrast);
+    expect(loadPreferences().highContrast).toBe(true);
+    expect(
+      screen.getByText(/bordures, le texte et les repères de la session sont renforcés/),
+    ).toBeInTheDocument();
+
+    const motion = screen.getByLabelText('Réduire les animations');
+    expect(motion).not.toBeChecked();
+    await user.click(motion);
+    expect(loadPreferences().reducedMotion).toBe(true);
+    expect(
+      screen.getByText(/animations et transitions sont désactivées dans toute l’application/),
+    ).toBeInTheDocument();
+
+    unmount();
+    renderSettings({ enumerateDevices });
+    expect(screen.getByLabelText('Périphérique d’entrée')).toHaveValue('mic-usb');
+    expect(screen.getByLabelText('Volume de la musique')).toHaveValue('0.3');
+    expect(screen.getByLabelText('Contraste renforcé')).toBeChecked();
+    expect(screen.getByLabelText('Réduire les animations')).toBeChecked();
+  });
+
+  it('affiche une aide française si l’énumération des micros échoue', async () => {
+    renderSettings({
+      enumerateDevices: async () => {
+        throw new Error('refus');
+      },
+    });
+    expect(await screen.findByText(/La liste des micros n'a pas pu être lue/)).toBeInTheDocument();
+    expect(screen.getByLabelText('Périphérique d’entrée')).toBeEnabled();
+  });
+});
+
+describe('SettingsPage — réinitialisation et effacement confirmés (#40)', () => {
+  it('ne réinitialise les réglages qu’après confirmation et conserve les chansons et l’onboarding', async () => {
+    const user = userEvent.setup();
+    window.localStorage.setItem('karascope.onboarding.v1', '{"done":true}');
+    window.localStorage.setItem('chanson-temoin', 'conservée');
+    renderSettings();
+    const sensitivity = screen.getByLabelText('Sensibilité du micro');
+    await user.clear(sensitivity);
+    await user.type(sensitivity, '0.75');
+    await user.click(screen.getByLabelText('Contraste renforcé'));
+    expect(loadPreferences().micSensitivity).toBe(0.75);
+    expect(loadPreferences().highContrast).toBe(true);
+
+    await user.click(screen.getByTestId('open-reset-preferences'));
+    let dialog = screen.getByRole('dialog', { name: 'Réinitialiser les réglages ?' });
+    expect(dialog).toHaveTextContent(/micro par défaut du système/);
+    expect(dialog).toHaveTextContent(/Ne seront pas supprimés/);
+    expect(loadPreferences().micSensitivity).toBe(0.75);
+    await user.click(within(dialog).getByRole('button', { name: 'Annuler' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(loadPreferences().micSensitivity).toBe(0.75);
+
+    await user.click(screen.getByTestId('open-reset-preferences'));
+    dialog = screen.getByRole('dialog', { name: 'Réinitialiser les réglages ?' });
+    await user.click(within(dialog).getByRole('button', { name: 'Réinitialiser les réglages' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(loadPreferences()).toMatchObject({
+      inputDeviceId: null,
+      musicVolume: 0.8,
+      micSensitivity: 0.5,
+      latencyOffsetMs: 0,
+      octaveShift: 'auto',
+      toleranceCents: 35,
+      showOriginalPitchCurve: true,
+      highContrast: false,
+      reducedMotion: false,
+    });
+    expect(screen.getByLabelText('Sensibilité du micro')).toHaveValue(0.5);
+    expect(screen.getByLabelText('Contraste renforcé')).not.toBeChecked();
+    expect(screen.getByLabelText('Réduire les animations')).not.toBeChecked();
+    expect(window.localStorage.getItem('karascope.onboarding.v1')).toBe('{"done":true}');
+    expect(window.localStorage.getItem('chanson-temoin')).toBe('conservée');
+    expect(screen.getByTestId('settings-status')).toHaveTextContent(/Réglages réinitialisés/);
+  });
+
+  it('efface les données locales uniquement après confirmation et annonce l’échec éventuel', async () => {
+    const user = userEvent.setup();
+    const clearData = vi.fn(async () => undefined);
+    const view = renderSettings({ clearData });
+    await user.click(screen.getByTestId('open-clear-local-data'));
+    let dialog = screen.getByRole('dialog', { name: 'Effacer toutes les données locales ?' });
+    expect(dialog).toHaveTextContent(/copie locale de la démo/);
+    expect(dialog).toHaveTextContent(/Ne seront pas supprimés/);
+    await user.click(within(dialog).getByRole('button', { name: 'Annuler' }));
+    expect(clearData).not.toHaveBeenCalled();
+    view.unmount();
+
+    renderSettings({ clearData });
+    await user.click(screen.getByTestId('open-clear-local-data'));
+    dialog = screen.getByRole('dialog', { name: 'Effacer toutes les données locales ?' });
+    await user.click(within(dialog).getByRole('button', { name: 'Effacer toutes les données' }));
+    await waitFor(() => expect(clearData).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(screen.getByTestId('settings-status')).toHaveTextContent(/Données locales effacées/);
+
+    view.unmount();
+  });
+
+  it('garde la modale ouverte et affiche l’erreur si l’effacement échoue', async () => {
+    const user = userEvent.setup();
+    renderSettings({
+      clearData: async () => {
+        throw new Error('IndexedDB bloqué.');
+      },
+    });
+    await user.click(screen.getByTestId('open-clear-local-data'));
+    await user.click(screen.getByTestId('confirm-clear-local-data'));
+    expect(await screen.findByTestId('settings-dialog-error')).toHaveTextContent(
+      'IndexedDB bloqué.',
+    );
+    expect(
+      screen.getByRole('dialog', { name: 'Effacer toutes les données locales ?' }),
+    ).toBeInTheDocument();
+  });
+
+  it('propose le lien vers la gestion détaillée du stockage', () => {
+    renderSettings();
+    expect(screen.getByRole('link', { name: /Gérer le stockage/ })).toHaveAttribute(
+      'href',
+      '/stockage',
+    );
   });
 });

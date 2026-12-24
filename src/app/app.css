@@ -2262,3 +2262,83 @@
   color: var(--color-text-muted);
   font-size: var(--text-sm);
 }
+
+/* Réglages : actions de données et messages -------------------------------- */
+.settings-page {
+  display: grid;
+  gap: var(--space-6);
+}
+
+.settings-status {
+  margin: 0;
+  border-left-color: var(--color-success);
+  background: var(--color-success-soft);
+}
+
+.settings-data-actions {
+  display: grid;
+  gap: var(--space-4);
+  margin-top: var(--space-4);
+}
+
+.settings-data-action {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  padding: var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: rgba(8, 13, 26, 0.45);
+}
+
+.settings-data-action > div {
+  display: grid;
+  gap: var(--space-2);
+  max-width: 680px;
+}
+
+.settings-data-action h3 {
+  font-size: var(--text-base);
+}
+
+.settings-data-action--danger {
+  border-color: rgba(255, 107, 107, 0.45);
+  background: rgba(255, 107, 107, 0.06);
+}
+
+.settings-storage-link {
+  margin-top: var(--space-4);
+}
+
+/* Préférences d'affichage globales ---------------------------------------- */
+.app-shell[data-reduced-motion='true'] *,
+.app-shell[data-reduced-motion='true'] *::before,
+.app-shell[data-reduced-motion='true'] *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  scroll-behavior: auto !important;
+  transition-duration: 0.01ms !important;
+}
+
+.app-shell[data-high-contrast='true'] {
+  --color-border: #dbe4ff;
+  --color-border-strong: #ffffff;
+  --color-text-muted: #e7edff;
+  --color-text-subtle: #d1dcff;
+}
+
+.app-shell[data-high-contrast='true'] .panel,
+.app-shell[data-high-contrast='true'] .song-card,
+.app-shell[data-high-contrast='true'] .ui-modal,
+.app-shell[data-high-contrast='true'] .ui-input,
+.app-shell[data-high-contrast='true'] .ui-select,
+.app-shell[data-high-contrast='true'] .ui-button {
+  border-color: var(--color-border-strong);
+}
+
+.app-shell[data-high-contrast='true'] :is(a, button, input, select, textarea):focus-visible {
+  outline: 3px solid #ffffff;
+  outline-offset: 3px;
+}

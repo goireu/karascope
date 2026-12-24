@@ -14,7 +14,7 @@ export interface Preferences {
   latencyOffsetMs: number;
   /** Décalage d'octave pour comparer la voix aux notes cibles. */
   octaveShift: OctaveShift;
-  /** Tolérance de la zone « juste », en cents (5 à 50). */
+  /** Tolérance de la zone « juste », en cents (10 à 50, 35 par défaut). */
   toleranceCents: number;
   /** Afficher la courbe F0 d'origine en filigrane quand elle existe. */
   showOriginalPitchCurve: boolean;
@@ -38,6 +38,60 @@ export const DEFAULT_PREFERENCES: Readonly<Preferences> = Object.freeze({
 
 export const DEVICE_ID_STORAGE_KEY = 'karascope.deviceId';
 export const PREFERENCES_KEY_PREFIX = 'karascope.preferences.v1:';
+
+export type PreferencesListener = (preferences: Preferences) => void;
+
+const preferencesListeners = new Set<PreferencesListener>();
+let storageEventListenerAttached = false;
+
+function emitPreferences(preferences: Preferences): void {
+  const snapshot = { ...preferences };
+  for (const listener of [...preferencesListeners]) {
+    try {
+      listener(snapshot);
+    } catch {
+      // Un abonné défaillant ne doit pas empêcher les autres de recevoir le changement.
+    }
+  }
+}
+
+function ensureStorageEventListener(): void {
+  if (
+    storageEventListenerAttached ||
+    typeof window === 'undefined' ||
+    typeof window.addEventListener !== 'function'
+  ) {
+    return;
+  }
+  try {
+    window.addEventListener('storage', (event) => {
+      if (event.key !== null && !event.key.startsWith(PREFERENCES_KEY_PREFIX)) return;
+      emitPreferences(loadPreferences());
+    });
+    storageEventListenerAttached = true;
+  } catch {
+    // Environnement sans événements de stockage inter-fenêtres.
+  }
+}
+
+/**
+ * S'abonne aux changements de préférences du navigateur (même onglet et autres
+ * onglets via l'événement `storage`). Retourne une fonction de désabonnement.
+ */
+export function subscribePreferences(listener: PreferencesListener): () => void {
+  preferencesListeners.add(listener);
+  ensureStorageEventListener();
+  return () => {
+    preferencesListeners.delete(listener);
+  };
+}
+
+/** Notifie explicitement les abonnés avec les préférences actuelles (tests, synchronisation). */
+export function notifyPreferencesChanged(options: PreferencesOptions = {}): Preferences {
+  const preferences = loadPreferences(options);
+  emitPreferences(preferences);
+  return preferences;
+}
 
 export interface PreferencesOptions {
   /** Stockage à utiliser (par défaut `localStorage`). */
@@ -129,7 +183,7 @@ export function sanitizePreferences(value: unknown): Preferences {
       ? value.latencyOffsetMs
       : defaults.latencyOffsetMs,
     octaveShift,
-    toleranceCents: inRange(value.toleranceCents, 5, 50)
+    toleranceCents: inRange(value.toleranceCents, 10, 50)
       ? value.toleranceCents
       : defaults.toleranceCents,
     showOriginalPitchCurve:
@@ -184,6 +238,7 @@ export function savePreferences(
       { cause: error },
     );
   }
+  emitPreferences(sanitized);
   return sanitized;
 }
 
@@ -209,4 +264,5 @@ export function resetPreferences(options: PreferencesOptions = {}): void {
       { cause: error },
     );
   }
+  emitPreferences(loadPreferences(options));
 }

@@ -13,6 +13,7 @@ import {
   voiceFrame,
   type UiSessionEnvOptions,
 } from '../../test/sessionHarness';
+import { updatePreferences } from '../../storage';
 import { SessionPage } from './SessionPage';
 
 function createMockContext() {
@@ -762,5 +763,30 @@ describe('SessionPage — erreurs, cas limites et accessibilité (#34, #35)', ()
     expect(screen.getByLabelText(/Zone juste/)).toBeInTheDocument();
     await user.keyboard('{Enter}');
     await waitForStatus('countdown');
+  });
+});
+
+describe('SessionPage — préférences d’affichage en direct (#40)', () => {
+  it('applique contraste renforcé et mouvement réduit sans recharger la session', async () => {
+    renderSession();
+    await waitForStatus('ready');
+    const screenElement = screen.getByTestId('session-screen');
+    expect(screenElement).toHaveAttribute('data-high-contrast', 'false');
+    expect(screenElement).toHaveAttribute('data-reduced-motion', 'false');
+
+    act(() => {
+      updatePreferences({ highContrast: true, reducedMotion: true });
+    });
+    await waitFor(() =>
+      expect(screen.getByTestId('session-screen')).toHaveAttribute('data-high-contrast', 'true'),
+    );
+    expect(screen.getByTestId('session-screen')).toHaveAttribute('data-reduced-motion', 'true');
+
+    act(() => {
+      updatePreferences({ highContrast: false, reducedMotion: false });
+    });
+    await waitFor(() =>
+      expect(screen.getByTestId('session-screen')).toHaveAttribute('data-high-contrast', 'false'),
+    );
   });
 });

@@ -43,11 +43,21 @@ export interface TransportBufferSourceLike {
   stop(when?: number): void;
 }
 
+export interface TransportGainNodeLike {
+  readonly gain: {
+    value: number;
+    setValueAtTime?(value: number, startTime: number): void;
+  };
+  connect(destination: unknown): unknown;
+  disconnect(): void;
+}
+
 export interface TransportAudioContextLike {
   readonly currentTime: number;
   readonly destination?: unknown;
   readonly state?: string;
   createBufferSource(): TransportBufferSourceLike;
+  createGain?(): TransportGainNodeLike;
   decodeAudioData(data: ArrayBuffer): Promise<TransportAudioBufferLike>;
   resume?(): Promise<void>;
   close?(): Promise<void>;
@@ -100,6 +110,8 @@ export class AudioTransport {
   private buffer: TransportAudioBufferLike | null = null;
   private lastError: TransportError | null = null;
   private source: TransportBufferSourceLike | null = null;
+  private gainNode: TransportGainNodeLike | null = null;
+  private volume = 0.8;
   private offsetSeconds = 0;
   private startedAtContextTime = 0;
   private sourceGeneration = 0;
@@ -125,6 +137,51 @@ export class AudioTransport {
 
   getDuration(): number {
     return this.buffer?.duration ?? 0;
+  }
+
+  /** Volume de la musique dans [0, 1] ; s'applique immédiatement si un GainNode existe. */
+  getVolume(): number {
+    return this.volume;
+  }
+
+  setVolume(value: number): void {
+    if (typeof value !== 'number' || !Number.isFinite(value)) return;
+    this.volume = Math.min(1, Math.max(0, value));
+    if (!this.gainNode) return;
+    try {
+      this.gainNode.gain.value = this.volume;
+      if (
+        typeof this.gainNode.gain.setValueAtTime === 'function' &&
+        this.context &&
+        Number.isFinite(this.context.currentTime)
+      ) {
+        this.gainNode.gain.setValueAtTime(this.volume, this.context.currentTime);
+      }
+    } catch {
+      // Certains contextes simulés n'exposent pas de paramètre audio modifiable.
+    }
+  }
+
+  private ensureGainNode(): TransportGainNodeLike | null {
+    if (this.gainNode) return this.gainNode;
+    if (!this.context || typeof this.context.createGain !== 'function') return null;
+    let gain: TransportGainNodeLike | null = null;
+    try {
+      gain = this.context.createGain();
+      gain.gain.value = this.volume;
+      if (this.context.destination !== undefined) {
+        gain.connect(this.context.destination);
+      }
+    } catch {
+      try {
+        gain?.disconnect();
+      } catch {
+        // Aucune connexion à libérer.
+      }
+      return null;
+    }
+    this.gainNode = gain;
+    return gain;
   }
 
   /** Position courante en secondes, calculée depuis `AudioContext.currentTime`. */
@@ -294,9 +351,11 @@ export class AudioTransport {
     source.buffer = this.buffer;
     const generation = ++this.sourceGeneration;
     source.onended = () => this.handleSourceEnded(source, generation);
-    if (this.context.destination !== undefined) {
+    const gain = this.ensureGainNode();
+    const destination = gain ?? this.context.destination;
+    if (destination !== undefined) {
       try {
-        source.connect(this.context.destination);
+        source.connect(destination);
       } catch {
         // Une sortie optionnelle absente en test ne bloque pas la lecture.
       }
@@ -411,6 +470,14 @@ export class AudioTransport {
   async dispose(): Promise<void> {
     this.unload();
     this.listeners.clear();
+    if (this.gainNode) {
+      try {
+        this.gainNode.disconnect();
+      } catch {
+        // Déjà déconnecté.
+      }
+      this.gainNode = null;
+    }
     const context = this.context;
     this.context = null;
     if (this.ownsContext && context?.close) {
