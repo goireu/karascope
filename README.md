@@ -303,4 +303,5 @@ public/      icônes PWA, manifeste, exemple de partition, démo « Au clair de 
 - [`docs/research/crepe-wasm-onnx.md`](docs/research/crepe-wasm-onnx.md) — étude CREPE (no-go).
 - [`docs/extraction-f0-backends.md`](docs/extraction-f0-backends.md) — comparaison des backends F0 CREPE/pYIN.
 - [`docs/extraction-validation.md`](docs/extraction-validation.md) — corpus, métriques et seuils de validation de l’extraction.
+- [`docs/creating-charts.md`](docs/creating-charts.md) — guide de création de partitions : sources, droits, tutoriel CLI, checklist et retouches.
 - [`CHANGELOG.md`](CHANGELOG.md) — historique des versions.
