@@ -75,3 +75,35 @@ modification invalide donc le cache. Les fichiers longs sont lus et écrits par 
 
 Les tests utilisent uniquement le backend simulé : le vrai Demucs, le téléchargement des poids et
 un GPU réel ne sont pas disponibles dans cet environnement de validation.
+
+## Extraction F0 : CREPE, pYIN et courbe de confiance (#54)
+
+`--backend crepe` ou `--backend pyin` choisit le backend ; `auto` prend un moteur réel s'il est
+installé, sinon le repli déterministe. Chaque exécution écrit `f0.csv` avec l'en-tête
+`t,hz,confiance` (tri par temps croissant, valeur `hz = 0` pour les trames non voisées, aucune
+valeur NaN/Inf) et un pas par défaut de 10 ms (`--hop-ms`), bornes `fmin`/`fmax` 65–1 200 Hz par
+défaut.
+
+- **`crepe`** : adaptateur `torchcrepe` si PyTorch et torchcrepe sont installés (poids à
+  télécharger séparément) ; sinon moteur intégré `crepe-reference` (pic spectral Hann interpolé,
+  confiance par concentration spectrale), clairement journalisé comme non neuronal.
+- **`pyin`** : adaptateur `librosa.pyin` (probabilités de voisement → confiance `[0, 1]`) si
+  librosa est installé ; sinon moteur intégré `pyin-reference` (autocorrélation FFT + CMNPD/CMNDF,
+  confiance `1 − minimum`).
+- Le rapport comparatif versionné est dans
+  [`docs/extraction-f0-backends.md`](../../docs/extraction-f0-backends.md), régénérable avec
+  `python3 tools/chart/compare_f0.py --markdown docs/extraction-f0-backends.md`.
+
+### Licences CREPE, torchcrepe et pYIN (vérifiées le 2026-12-24)
+
+- **CREPE** (`marl/crepe`) : **MIT**, copyright Jong Wook Kim (2018) ; textes de licence et chaîne
+  de provenance des poids ONNX détaillés dans `docs/research/crepe-wasm-onnx.md` (#23).
+- **torchcrepe** (`maxrmorrison/torchcrepe`) : **MIT**, copyright Max Morrison (2020), fichier
+  `LICENSE` relu.
+- **librosa / pYIN** : bibliothèque **ISC** (fichier `LICENSE.md` relu le 24/12/2026, équipe
+  librosa) ; implémentation pYIN d'origine : Mauch & Dixon (2014).
+- Les poids CREPE redistribués doivent conserver les mentions MIT ; vérifiez toute variante de
+  poids avant distribution.
+
+**Non vérifié dans cet environnement** : vrais torchcrepe et librosa.pyin installés, exactitude
+sur voix réelle, téléchargement des poids et GPU réel.

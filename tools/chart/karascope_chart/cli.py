@@ -12,6 +12,7 @@ from .audio import inspect_wav, sha256_file
 from .config import ExtractionConfig, ensure_output_dir, parse_args, validate_config
 from .errors import ChartToolError
 from .logging_utils import Progress, configure_logging
+from .f0 import extract_f0, write_f0_csv
 from .separation import purge_cache, result_to_dict, separate_voice
 
 PLANNED_STEPS = [
@@ -157,7 +158,35 @@ def run_extraction(config: ExtractionConfig, logger: Any) -> int:
         "réutilisé" if separation.cache_hit else "écrit",
         separation.stem_path,
     )
-    for index, (_, title) in enumerate(PLANNED_STEPS[1:], start=2):
+    progress.step(2, PLANNED_STEPS[1][1])
+    f0_result = extract_f0(
+        separation.stem_path,
+        backend=config.backend,
+        fmin=config.fmin,
+        fmax=config.fmax,
+        hop_ms=config.hop_ms,
+        progress=progress,
+        logger=logger,
+    )
+    f0_path = config.out / "f0.csv"
+    write_f0_csv(f0_path, f0_result.frames)
+    voiced_count = sum(
+        1 for frame in f0_result.frames if frame.hz > 0.0 and frame.confidence >= config.min_voicing
+    )
+    f0_details = {
+        "backendRequested": f0_result.backend_requested,
+        "backend": f0_result.backend,
+        "engine": f0_result.engine,
+        "frames": len(f0_result.frames),
+        "voicedFrames": voiced_count,
+        "elapsedSeconds": round(f0_result.elapsed_seconds, 6),
+        "frameSize": f0_result.frame_size,
+        "hopMs": f0_result.hop_ms,
+        "fmin": f0_result.fmin,
+        "fmax": f0_result.fmax,
+        "warnings": f0_result.warnings,
+    }
+    for index, (_, title) in enumerate(PLANNED_STEPS[2:], start=3):
         progress.step(index, f"{title} (à venir)")
 
     steps = planned_steps("pending")
@@ -167,14 +196,23 @@ def run_extraction(config: ExtractionConfig, logger: Any) -> int:
         "status": "completed",
         "details": result_to_dict(separation),
     }
-    outputs = [{"path": str(separation.stem_path), "kind": "voice-stem"}]
+    steps[1] = {
+        "id": "f0",
+        "title": PLANNED_STEPS[1][1],
+        "status": "completed",
+        "details": f0_details,
+    }
+    outputs = [
+        {"path": str(separation.stem_path), "kind": "voice-stem"},
+        {"path": str(f0_path), "kind": "f0-csv"},
+    ]
     manifest = build_manifest(
         config,
         audio_duration=info.duration,
         audio_sha256=audio_sha256,
         steps=steps,
         outputs=outputs,
-        extra={"separation": result_to_dict(separation)},
+        extra={"separation": result_to_dict(separation), "f0": f0_details},
     )
     write_json(config.out / "manifest.json", manifest)
     logger.info("Manifeste écrit dans %s", config.out / "manifest.json")
