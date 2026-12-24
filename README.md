@@ -3,13 +3,15 @@
 Karaoké local-first : paroles synchronisées, note cible et hauteur de votre voix dans le navigateur.
 Aucun compte, aucun backend : les chansons et les réglages restent sur votre appareil.
 
-## État du projet — session v0.3
+## État du projet — bibliothèque et PWA v0.4
 
 Cette version couvre les épopées « Socle technique & qualité », « Moteur audio & détection de
-hauteur » et « Session karaoké & visualisation ». Elle fournit :
+hauteur », « Session karaoké & visualisation » et « Bibliothèque, import & réglages ». Elle
+fournit :
 
 - un shell React accessible avec les écrans **Accueil** (`/`), **Session** (`/session`),
-  **Réglages** (`/reglages`) et **Tuner** (`/tuner`), en thème sombre et mouvement réduit ;
+  **Import** (`/import`), **Réglages** (`/reglages`), **Stockage** (`/stockage`), **Onboarding**
+  (`/bienvenue`) et **Tuner** (`/tuner`), en thème sombre et mouvement réduit ;
 - un modèle de partition typé et validé à l’exécution (`chart.json`, secondes flottantes) ;
 - un parseur LRC standard et enrichi (métadonnées, mots, offset, erreurs localisées) ;
 - une chanson de démonstration libre de droits, **Au clair de la lune**, générée de façon
@@ -30,14 +32,30 @@ hauteur » et « Session karaoké & visualisation ». Elle fournit :
   d’origine optionnelle, paroles synchronisées avec mot actif, indicateur de justesse avec
   hystérésis de 100 ms, comparaison d’octave Auto/−12/0/+12, transport, raccourcis clavier,
   gestion de l’onglet masqué, erreurs françaises et régions live discrètes ;
-- les Réglages actifs : latence, sensibilité du micro, tolérance de justesse (5–50 cents),
-  comparaison d’octave et affichage de la courbe d’origine, persistés par appareil.
+- la **bibliothèque locale** : démo épinglée non supprimable, cartes importées triées par date
+  d’ajout, métadonnées, lecture sur la session choisie, suppression confirmée et jauge d’occupation ;
+- l’**assistant d’import** en trois étapes (audio MP3/WAV/OGG décodé avec garde-fou de taille,
+  LRC optionnel, `chart.json` obligatoire, exemple téléchargeable) et l’**import MIDI** optionnel
+  de la mélodie (`@tonejs/midi`, choix de piste, conversion avec tempos, offset et aperçu) ;
+- les **Réglages** actifs : périphérique, volume, sensibilité du micro, latence, tolérance de
+  justesse (10–50 cents, 35 par défaut), comparaison d’octave, courbe d’origine, contraste et
+  animations réduites, réinitialisation et effacement confirmés, appliqués en direct et persistés
+  par appareil ;
+- l’**onboarding** en trois étapes (casque, micro avec niveau, calibration de latence ou réglage
+  manuel), non bloquant, mémorisé et relançable depuis les Réglages ;
+- la **gestion du stockage** : estimation `navigator.storage.estimate()` ou repli sur les blobs,
+  taille lisible par chanson, suppression complète transactionnelle, détection et nettoyage
+  confirmé des blobs orphelins, messages français de quota ;
+- la **PWA hors-ligne** : manifeste, icônes PNG, service worker maison précachant uniquement la
+  coque et la démo (aucun cache des audios importés), nettoyage des anciens caches à l’activation
+  et invitation non bloquante à recharger après mise à jour.
 
-La bibliothèque de chansons et l’import arriveront dans l’épopée suivante. Les limites connues du
-moteur audio, de la performance et de l’accessibilité sont détaillées dans
-[`docs/audio-limites.md`](docs/audio-limites.md), [`docs/session-performance.md`](docs/session-performance.md),
-[`docs/session-accessibility.md`](docs/session-accessibility.md) et
-[`docs/session-limites.md`](docs/session-limites.md).
+Les limites connues du moteur audio, de la performance, de l’accessibilité et de la nouvelle
+épopée sont détaillées dans [`docs/audio-limites.md`](docs/audio-limites.md),
+[`docs/session-performance.md`](docs/session-performance.md),
+[`docs/session-accessibility.md`](docs/session-accessibility.md),
+[`docs/session-limites.md`](docs/session-limites.md) et
+[`docs/bibliotheque-import-limites.md`](docs/bibliotheque-import-limites.md).
 
 ## Prérequis
 
@@ -79,19 +97,27 @@ servis.
 
 ```text
 src/
-  app/       coque applicative, routes, pages (Accueil, Session, Réglages, Tuner) et styles
+  app/       coque applicative, routes, pages (Accueil, Import, Session, Réglages, Stockage,
+             Onboarding, Tuner) et styles
   app/session/ composants de la session (canvas, paroles, justesse, transport)
+  app/import/ composants de l’assistant d’import (dépôt de fichiers, import MIDI)
+  app/library/ cartes de bibliothèque et jauge de stockage
   audio/     capture micro, pipeline AudioWorklet, détecteur YIN, post-traitement,
              transport, latence, moteur du Tuner
   session/   machine à états, contrôleur, paroles, géométrie du couloir, trace de voix,
              octave, justesse, renderer Canvas, chargement de la démo
   song/      types, validation de partition, parseur LRC, démo
-  storage/   IndexedDB des chansons et préférences locales
+  import/    validation audio/LRC/chart, conversion MIDI
+  library/   chargement de la bibliothèque et gestion du stockage
+  pwa/       générateur de service worker, client de mise à jour
+  storage/   IndexedDB des chansons, préférences locales, état d’onboarding
   ui/        tokens CSS et composants réutilisables accessibles
 e2e/         tests Playwright, fixture WAV du micro factice
 docs/        limites, performance, accessibilité et choix techniques
-scripts/     générateur déterministe de la démo, fixture E2E, mesure de performance
+scripts/     générateur déterministe de la démo, fixture E2E, mesure de performance, plugin PWA,
+             générateur d’icônes
 public/demo/ fichiers générés de « Au clair de la lune »
+public/icons/ icônes PWA 192/512 et maskable
 ```
 
 ## Session de chant
@@ -109,7 +135,7 @@ public/demo/ fichiers générés de « Au clair de la lune »
   chevron, voix = trait épais avec contour, courbe d’origine = pointillés fins ; la légende et les
   états de justesse portent texte et icône.
 - **Justesse** : six états (`attente`, `silence`, `juste`, `trop-bas`, `trop-haut`,
-  `mauvaise-note`), hystérésis de 100 ms, tolérance réglable de 5 à 50 cents (35 par défaut) sans
+  `mauvaise-note`), hystérésis de 100 ms, tolérance réglable de 10 à 50 cents (35 par défaut) sans
   redémarrage. L’absence de voix fiable ne produit jamais « juste ».
 - **Octave** : `Auto` choisit parmi {−12, 0, +12} l’octave qui minimise l’écart médian sur une
   fenêtre glissante ; sans voix fiable, le décalage reste à 0. Le choix ne modifie jamais la
@@ -175,6 +201,8 @@ npm run test:e2e
   l’arrêt/pause. Il a passé trois fois consécutivement (`--repeat-each=3`) sur Chromium 161.
 - `e2e/session-quality.spec.ts` vérifie en plus la mise en page à 1024 px, le zoom texte 200 %,
   les contrastes calculés et `prefers-reduced-motion`.
+- `e2e/pwa-offline.spec.ts` vérifie le manifeste, le précache explicite (coque et démo, sans audio
+  importé), puis recharge l’accueil et lance la démo en session avec le réseau coupé.
 
 ## Stockage local
 
@@ -183,7 +211,33 @@ npm run test:e2e
 - Erreurs typées (`SongNotFoundError`, `SongAlreadyExistsError`, `StorageQuotaError`,
   `StorageUnavailableError`, `StorageCorruptionError`) avec messages français prêts à afficher.
 - Préférences dans `localStorage`, isolées par appareil, avec valeurs par défaut en cas de stockage
-  vide ou corrompu.
+  vide ou corrompu. Les modifications émettent un événement local et `storage` pour s’appliquer
+  immédiatement dans l’onglet courant et les autres onglets.
+- État d’onboarding dans `karascope.onboarding.v1` (`onboardingDone`, `version`, `micDenied`) ;
+  une version différente du parcours le rouvre.
+- La suppression d’une chanson efface dans une même transaction IndexedDB métadonnées, partition,
+  LRC et blob audio. La page **Stockage** affiche les tailles, les orphelins et permet leur
+  nettoyage sans toucher aux chansons valides.
+
+## Bibliothèque, import, onboarding et PWA
+
+- **Accueil** : la démo « Au clair de la lune » est épinglée ; les chansons importées sont triées
+  par date d’ajout décroissante. « Chanter » ouvre `/session?song=<id>` et la durée affichée vient
+  du chart. La suppression demande confirmation.
+- **Import** (`/import`) : dépôt ou sélection d’un audio MP3/WAV/OGG décodé (taille limitée), LRC
+  optionnel validé par rapport à la durée, `chart.json` obligatoire validé par le schéma, résumé
+  avant enregistrement. Rien n’est écrit dans IndexedDB avant la validation finale ; l’annulation
+  ne laisse aucun blob orphelin. Le MIDI optionnel de la mélodie est lu avec `@tonejs/midi`
+  (MIT) : pistes hors percussion, mélodie présélectionnée par défaut, tempos, offset et aperçu ;
+  il doit suivre le rythme de l’enregistrement.
+- **Onboarding** (`/bienvenue`) : affiché au premier lancement avant l’accueil ; étapes casque,
+  micro (démarrage explicite, refus mémorisé) et latence (calibration interactive ou réglage
+  manuel). Chaque étape peut être passée ; « Revoir l’installation » est dans les Réglages.
+- **PWA** : le service worker `sw.js` est généré au build par un plugin Vite (`apply: 'build'`),
+  jamais enregistré en développement. Il précache explicitement la coque et la démo à partir des
+  fichiers du build, ne met jamais en cache les audios importés ni les blobs, n’intercepte pas
+  les requêtes non GET et supprime les anciens caches `karascope-precache-*` à l’activation. Une
+  nouvelle version installée affiche une invitation non bloquante à recharger.
 
 ## Intégration continue
 

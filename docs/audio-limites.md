@@ -81,9 +81,10 @@ assumées de la détection YIN/McLeod.
 - Le décalage manuel et la sensibilité sont enregistrés dans les préférences par appareil
   (`localStorage`) et restaurés au lancement suivant.
 - Calibration guidée : le service pur planifie les bips, associe les onsets micro et classe le
-  résultat en `acceptable`, `adjustable` ou `insufficient` avec une estimation bornée. L’interface
-  complète de calibration est prévue avec l’étape micro de la session (#41) ; le Tuner se limite
-  au test micro et ne règle pas la latence.
+  résultat en `acceptable`, `adjustable` ou `insufficient` avec une estimation bornée. L’étape
+  latence de l’onboarding (#41) propose une calibration interactive (bips Web Audio et appuis
+  Espace/bouton) avec repli vers le réglage manuel ; le Tuner se limite au test micro et ne règle
+  pas la latence.
 - Le Tuner démarre le micro uniquement sur action explicite, l’arrête au démontage de la page et
   vide l’historique à l’arrêt. L’historique SVG conserve au moins cinq secondes de hauteur.
 - Le Tuner et la capture micro ne peuvent pas être validés avec un micro physique ni dans

@@ -115,7 +115,7 @@ export function AppShell() {
       <footer className="app-footer">
         <div className="app-footer__inner">
           <p>Karascope — vos fichiers et votre voix restent dans votre navigateur.</p>
-          <p className="app-footer__meta">Socle v0.1</p>
+          <p className="app-footer__meta">v0.4</p>
         </div>
       </footer>
       <PwaUpdatePrompt />
