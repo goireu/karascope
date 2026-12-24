@@ -91,6 +91,8 @@ public/demo/ fichiers générés de « Au clair de la lune »
   critères non vérifiables sans micro physique ni navigateur réel.
 - Le décalage manuel de latence (`−300` à `+300` ms, pas de 5 ms) et la sensibilité micro sont
   modifiables dans **Réglages** et enregistrés par appareil dans `localStorage`.
+- L’étude sur l’intégration éventuelle de CREPE WASM/ONNX conclut à un **no-go** pour le bundle
+  de production : [rapport d’étude](docs/research/crepe-wasm-onnx.md).
 
 ## Démonstration « Au clair de la lune »
 
