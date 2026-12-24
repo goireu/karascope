@@ -25,6 +25,16 @@ headless, Playwright) et `npm test` (Vitest / Testing Library).
 - **Justesse** : chaque état porte un libellé français et une icône (`✓`, `↑`, `↓`, `✕`, `○`) en
   plus de la couleur et de la position de l’aiguille.
 - **Paroles** : le mot actif est en gras, souligné et sur fond, pas seulement coloré.
+- **Score et combo (#59)** : chaque issue porte une icône et un libellé (`✓ Juste`, `✕ Faux`,
+  `○ Sans voix`, `– Non compté`, `… Hors note`) ; la série affiche `▲ Série N` ou `– Série 0`.
+- **Bilan et aperçu (#60)** : notes cibles en barres, voix juste en ronds, hors tolérance en croix,
+  hors cible en carrés, avec légende textuelle et comptes ; état sans voix annoncé par un texte.
+- **Boucle A-B (#63)** : A = triangle + trait continu + lettre `A`, B = carré + pointillés + lettre
+  `B`, en plus de la couleur ; compte à rebours textuel dans le transport et sur le couloir.
+- **Enregistrement (#64)** : indicateur textuel `● REC` et phrase « Enregistrement en cours »,
+  statut « Prêt à écouter », note de confidentialité, erreurs en `role="alert"`, confirmation
+  d’effacement dans une modale accessible. L’assistant LRC (#62) signale la ligne active par le
+  texte « active », un fond et une bordure, et expose le raccourci `T`.
 - **Statut** : libellé français (« Prêt à chanter », « Lecture en cours », etc.) et attribut
   `data-session-status` ; le code technique reste visible à côté.
 
@@ -50,8 +60,10 @@ de justesse) : tous ≥ 4,5:1.
 ### Clavier et lecteur d’écran
 
 - `Espace` bascule lecture/pause (ou Rejouer depuis `ended`), `←`/`→` déplacent de ±5 s, `R`
-  recommence ; ces raccourcis sont ignorés dans les champs de saisie, les contrôles natifs et
-  lorsque `Ctrl`/`Meta`/`Alt` est enfoncé. Les boutons portent `aria-keyshortcuts`.
+  recommence, `A`/`B` définissent les points de boucle et `X` l’efface ; ces raccourcis sont
+  ignorés dans les champs de saisie, les contrôles natifs et lorsque `Ctrl`/`Meta`/`Alt` est
+  enfoncé. Les boutons portent `aria-keyshortcuts`. Dans l’assistant LRC, `T` horodate la ligne
+  suivante hors champs de saisie.
 - Le bouton principal, « Recommencer », la barre de progression (libellé « Position de lecture »),
   le sélecteur d’octave, la case courbe, le curseur de tolérance (« Zone juste (±N cents) ») et
   tous les liens sont atteignables dans un ordre logique.
@@ -81,3 +93,7 @@ de justesse) : tous ≥ 4,5:1.
   n’ont pas été testés.
 - **Navigateurs** : Firefox et Safari ne sont pas couverts ; le test Playwright cible Chromium.
 - **Mobile et tactile** : hors périmètre de cette épopée (voir #50).
+- **Évolutions #59–#64** : contrastes des nouveaux panneaux, libellés/icônes et clavier sont
+  vérifiés automatiquement (Vitest/Chromium headless), mais daltonisme simulé, lecteurs d’écran
+  réels et enregistrement audio réel restent non testés ; voir
+  [`evolutions-v1.1.md`](evolutions-v1.1.md).

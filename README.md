@@ -14,8 +14,19 @@ Version **1.0.0** — voir [`CHANGELOG.md`](CHANGELOG.md).
   actif. En vue mobile compacte, une seule ligne de paroles reste lisible.
 - **Justesse en direct** : note française, octave, cents et état de justesse (juste, trop bas,
   trop haut, mauvaise note, silence, attente) avec des repères non colorés.
+- **Score, combo et bilan** : score local par phrase et global (barème documenté), combo avec
+  ruptures, temps juste, résumé de fin de chanson avec trois passages à retravailler et aperçu
+  des notes et de la voix.
+- **Transposition ±6 demi-tons** : musique et notes cibles décalées sans changer tempo ni durée,
+  avec calcul local hors ligne, latence ajoutée nulle et repli si indisponible.
+- **Boucle A-B** : répétez un passage difficile avec points A/B, compte à rebours, retour avec
+  fondu bref et raccourcis `A`/`B`/`X`.
+- **Assistant LRC tap-to-sync** : collez les paroles, tapez le début de chaque ligne sur l’audio
+  importé, ajustez, prévisualisez et enregistrez le LRC localement.
+- **Enregistrement local** : enregistrez votre voix pendant la session, écoutez et téléchargez le
+  résultat depuis l’appareil, puis effacez-le après confirmation.
 - **Import local** : audio MP3/WAV/OGG (50 Mo max), LRC optionnel (2 Mo max) et partition
-  `chart.json` obligatoire (2 Mo max), avec import MIDI optionnel de la mélodie.
+  `chart.json` obligatoire (2 Mo max), avec import MIDI optionnel de la mélodie et assistant LRC.
 - **Réglages par appareil** : micro, volume, sensibilité, latence, tolérance de justesse,
   comparaison d’octave, courbe d’origine, contraste et mouvement réduit.
 - **Mobile** : vue compacte sous 768 px ou en paysage de téléphone, cibles tactiles de 44 px,
@@ -112,7 +123,9 @@ Dans **Import** (`/import`) :
 1. Déposez ou choisissez un fichier audio **MP3, WAV ou OGG** (50 Mo maximum), qui est décodé
    localement pour vérifier sa durée.
 2. Ajoutez éventuellement un fichier **LRC** (standard ou enrichi, 2 Mo maximum). Les erreurs sont
-   localisées par numéro de ligne.
+   localisées par numéro de ligne. Sans LRC, l’assistant **tap-to-sync** permet de coller les
+   paroles, de les horodater pendant la lecture de l’audio (touche `T` ou bouton, écart minimal
+   0,05 s), d’ajuster par pas de 0,05 s, de prévisualiser puis d’utiliser ou télécharger le `.lrc`.
 3. Ajoutez obligatoirement une partition **`chart.json`** (2 Mo maximum). Un exemple minimal est
    téléchargeable depuis l’écran d’import (`public/exemple-chart.json`).
 4. Vérifiez le titre et l’artiste, puis enregistrez : rien n’est écrit dans IndexedDB avant la
@@ -133,7 +146,28 @@ suivre le rythme de l’enregistrement.
   la lecture ; une pause ou un onglet masqué reprend au chiffre restant.
 - **Raccourcis clavier** (inactifs dans les champs de saisie et avec `Ctrl`/`Meta`/`Alt`) :
   `Espace` lecture/pause (ou Rejouer depuis la fin), `←`/`→` reculer/avancer de 5 s, `R`
-  recommencer.
+  recommencer, `A`/`B` définir les points de boucle, `X` effacer la boucle.
+- **Score et combo** : chaque trame cible dans la tolérance vaut 100 points ; le score est la part
+  de trames justes, un silence prévu ne casse pas le combo, une erreur ou une note manquée le
+  remet à zéro. L’affichage se met à jour sans re-render React par trame et double chaque état
+  d’une icône et d’un libellé.
+- **Bilan de fin** : score, temps juste, meilleure série, notes manquées, jusqu’à trois passages
+  sous 70 % (avec position et libellé) et aperçu SVG par formes distinctes ; sans voix fiable,
+  aucun score trompeur n’est affiché. « Rejouer » remet tout à zéro, « Retour à l’accueil »
+  libère le micro.
+- **Transposition** : sélecteur −6 à +6 demi-tons ; l’audio est traité localement hors ligne
+  (time-stretch WSOLA + rééchantillonnage) à tempo et durée constants, notes et courbe F0
+  affichées sont décalées sans modifier le chart, et le changement de tampon se fait à position
+  constante avec un fondu de 12 ms. La validation comparative est dans
+  [`docs/transpose-validation.json`](docs/transpose-validation.json).
+- **Boucle A-B** : définir A puis B (B avant A est refusé avec un message clair), retour à A après
+  compte à rebours 3-2-1 et fondu de 12 ms ; pause, reprise, recherche et effacement restent
+  cohérents ; les points sont conservés pendant la session et oubliés au changement de chanson.
+  Repères non colorés sur le couloir : A = triangle + trait continu, B = carré + pointillés.
+- **Enregistrement local** : bouton « Enregistrer ma performance » en lecture, voix seule depuis le
+  micro de la session, indicateur textuel `● REC`, arrêt automatique à la pause, à la fin ou à la
+  sortie, écoute et téléchargement via URL Blob locale, effacement après confirmation. Sans
+  `MediaRecorder`, un message français l’explique et la session reste jouable.
 - **Repères non colorés** : note active = triangle + trait médian, note suivante = pointillés +
   chevron, voix = trait épais avec contour, courbe d’origine = pointillés fins. Chaque état de
   justesse porte un libellé et une icône.
@@ -157,6 +191,9 @@ suivre le rythme de l’enregistrement.
   décodés dans le navigateur.
 - Les chansons importées (métadonnées, partition, LRC, blob audio) sont stockées dans **IndexedDB** ;
   les préférences et l’état d’onboarding sont dans **`localStorage`**, par appareil.
+- **Enregistrement de performance** : il reste en mémoire dans la session (URL Blob locale), n’est
+  jamais envoyé sur le réseau, n’est pas écrit dans IndexedDB ni ajouté à la bibliothèque, et son
+  URL est révoquée à l’effacement, au rejeu ou à la sortie de la session.
 - **Stockage** (`/stockage`) affiche l’occupation, permet de supprimer une chanson avec
   confirmation et de nettoyer les blobs orphelins. Effacer les données du site dans le navigateur
   supprime tout le contenu Karascope.
@@ -204,6 +241,10 @@ respectives (par exemple `@tonejs/midi` en MIT).
 - **Publication** : Lighthouse n’a pas pu être exécuté dans cet environnement (outil absent) ;
   critère non vérifié dans [`docs/publication-v1.md`](docs/publication-v1.md) et
   [`docs/test-matrix-v1.md`](docs/test-matrix-v1.md).
+- **Évolutions #59–#64** : testés et validés automatiquement en Chromium headless (micro
+  factice) et Vitest, mais la qualité perçue de l’enregistrement, la transposition en lecture sur
+  micro/casque réels, `MediaRecorder` sur Firefox/Safari/iOS/Android et les lecteurs d’écran réels
+  restent non testés ; voir [`docs/evolutions-v1.1.md`](docs/evolutions-v1.1.md).
 
 ## Extraction automatique de partitions (CLI hors application)
 
@@ -223,23 +264,24 @@ L’outil n’est jamais importé par l’application ni copié dans `dist/`.
 
 ## Scripts de développement
 
-| Commande                       | Rôle                                                                                       |
-| ------------------------------ | ------------------------------------------------------------------------------------------ |
-| `npm run dev`                  | Serveur de développement Vite                                                              |
-| `npm run build`                | Vérification TypeScript puis build de production dans `dist/`                              |
-| `npm run preview`              | Prévisualisation du build de production                                                    |
-| `npm run typecheck`            | Vérification TypeScript stricte                                                            |
-| `npm run lint`                 | ESLint (zéro avertissement toléré)                                                         |
-| `npm run format`               | Formatage Prettier                                                                         |
-| `npm run format:check`         | Vérification du formatage                                                                  |
-| `npm test`                     | Tests Vitest (jsdom, Testing Library, fake-indexeddb)                                      |
-| `npm run test:coverage`        | Tests avec rapport de couverture                                                           |
-| `npm run generate:demo`        | Régénère la démo dans `public/demo/`                                                       |
-| `npm run generate:e2e-fixture` | Régénère la fixture WAV du micro factice E2E                                               |
-| `npm run test:e2e`             | Build puis tests Playwright Chromium (prérequis : `npx playwright install chromium`)       |
-| `npm run measure:session`      | Profilage 60 fps de trois lectures de la démo (profil desktop par défaut)                  |
-| `npm run verify:release`       | Contrôle le bundle `dist/` (secrets, `.env`, fixtures, source maps, base, fichiers requis) |
-| `npm run check:reproducible`   | Construit deux fois le bundle et compare les empreintes SHA-256                            |
+| Commande                       | Rôle                                                                                         |
+| ------------------------------ | -------------------------------------------------------------------------------------------- |
+| `npm run dev`                  | Serveur de développement Vite                                                                |
+| `npm run build`                | Vérification TypeScript puis build de production dans `dist/`                                |
+| `npm run preview`              | Prévisualisation du build de production                                                      |
+| `npm run typecheck`            | Vérification TypeScript stricte                                                              |
+| `npm run lint`                 | ESLint (zéro avertissement toléré)                                                           |
+| `npm run format`               | Formatage Prettier                                                                           |
+| `npm run format:check`         | Vérification du formatage                                                                    |
+| `npm test`                     | Tests Vitest (jsdom, Testing Library, fake-indexeddb)                                        |
+| `npm run test:coverage`        | Tests avec rapport de couverture                                                             |
+| `npm run generate:demo`        | Régénère la démo dans `public/demo/`                                                         |
+| `npm run generate:e2e-fixture` | Régénère la fixture WAV du micro factice E2E                                                 |
+| `npm run test:e2e`             | Build puis tests Playwright Chromium (prérequis : `npx playwright install chromium`)         |
+| `npm run measure:session`      | Profilage 60 fps de trois lectures de la démo (profil desktop par défaut)                    |
+| `npm run measure:transpose`    | Mesure comparative avant/après de la transposition et écrit `docs/transpose-validation.json` |
+| `npm run verify:release`       | Contrôle le bundle `dist/` (secrets, `.env`, fixtures, source maps, base, fichiers requis)   |
+| `npm run check:reproducible`   | Construit deux fois le bundle et compare les empreintes SHA-256                              |
 
 Exemple de mesure mobile émulée :
 
@@ -256,10 +298,12 @@ src/
   app/       coque applicative, routes, pages (Accueil, Import, Session, Réglages, Stockage,
              Onboarding, Tuner), composants de session et styles
   audio/     capture micro, contexte audio compatible Safari, pipeline AudioWorklet, YIN,
-             post-traitement, transport, latence, calibration, moteur du Tuner
+             post-traitement, transport, pitch shift, enregistrement local, latence, calibration,
+             moteur du Tuner
   session/   machine à états, contrôleur, paroles, géométrie du couloir, trace de voix,
-             octave, justesse, Wake Lock, renderer Canvas, chargement de la démo
-  song/      types, validation de partition, parseur LRC, démo
+             octave, justesse, score/combinaison, boucle A-B, transposition, Wake Lock,
+             renderer Canvas, chargement de la démo
+  song/      types, validation de partition, parseur LRC, moteur tap-to-sync, démo
   import/    validation audio/LRC/chart, conversion MIDI
   library/   chargement de la bibliothèque et gestion du stockage
   pwa/       générateur de service worker, client de mise à jour
@@ -276,8 +320,10 @@ public/      icônes PWA, manifeste, exemple de partition, démo « Au clair de 
 - `npm test` exécute les tests Vitest (unitaires, composants, validation, stockage, PWA, scripts).
 - Les tests Playwright (`e2e/`) couvrent la session complète avec micro factice,
   `e2e/session-quality.spec.ts` (1024 px, zoom 200 %, contrastes, mouvement réduit),
-  `e2e/mobile.spec.ts` (vue compacte, safe areas, paysage, DPR, latence mobile) et
-  `e2e/pwa-offline.spec.ts` (manifeste, précache, rechargement et lecture réseau coupé).
+  `e2e/mobile.spec.ts` (vue compacte, safe areas, paysage, DPR, latence mobile),
+  `e2e/pwa-offline.spec.ts` (manifeste, précache, rechargement et lecture réseau coupé) et
+  `e2e/evolutions.spec.ts` (score, bilan, transposition, assistant LRC, boucle A-B, enregistrement
+  local).
 - Le workflow `.github/workflows/ci.yml` exécute sur chaque `push` et `pull_request` : `npm ci`,
   `typecheck`, `lint`, `format:check`, `npm test`, `build` et les tests E2E Chromium. Aucun secret
   n’est requis et aucun déploiement n’est déclenché.
@@ -305,4 +351,5 @@ public/      icônes PWA, manifeste, exemple de partition, démo « Au clair de 
 - [`docs/extraction-f0-backends.md`](docs/extraction-f0-backends.md) — comparaison des backends F0 CREPE/pYIN.
 - [`docs/extraction-validation.md`](docs/extraction-validation.md) — corpus, métriques et seuils de validation de l’extraction.
 - [`docs/creating-charts.md`](docs/creating-charts.md) — guide de création de partitions : sources, droits, tutoriel CLI, checklist et retouches.
+- [`docs/evolutions-v1.1.md`](docs/evolutions-v1.1.md) — score/combo, bilan, transposition, assistant LRC, boucle A-B, enregistrement local et critères non exécutés.
 - [`CHANGELOG.md`](CHANGELOG.md) — historique des versions.

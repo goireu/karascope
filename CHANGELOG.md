@@ -5,9 +5,52 @@ partir de la version 1.0.0 ; aucun tag n’est créé automatiquement par le dé
 
 ## [Non publié] — 2026-12-24
 
-Épopée « Extraction de mélodie par CLI » (#52 à #58), hors application web.
+### Évolutions après la v1.0 (#59 à #64), locale et optionnelle
 
-### Ajouté
+#### Ajouté
+
+- **Score de justesse et combo (#59)** : moteur pur `src/session/scoring.ts` (100 points par trame
+  cible dans la tolérance, moyenne par phrase, combo cassé par erreur ou note manquée, silences
+  neutres, tolérance/octave pris en compte), panneau `ScorePanel` mis à jour sans re-render React
+  par trame avec icônes et libellés non colorés.
+- **Résumé de fin de chanson (#60)** : écran `SummaryPanel` avec score, temps juste, meilleure
+  série, notes manquées, jusqu’à trois passages sous 70 % (position + libellé), aperçu SVG par
+  formes distinctes, état sans voix fiable, actions Rejouer et Retour à l’accueil.
+- **Transposition ±6 demi-tons (#61)** : pitch shift local hors ligne WSOLA + rééchantillonnage
+  à tempo et durée constants, notes et courbe F0 décalées sans modifier le chart, échange de
+  tampon à position constante avec fondu 12 ms et 0 ms de latence ajoutée, repli français, script
+  `npm run measure:transpose` et artefact
+  [`docs/transpose-validation.json`](docs/transpose-validation.json).
+- **Assistant LRC tap-to-sync (#62)** : collage des paroles, horodatage depuis l’horloge audio
+  avec écart minimal 0,05 s, ajustement fin 0,05 s, prévisualisation, raccourci `T`, export
+  `[mm:ss.xx]` relu par `parseLrc`, application et persistance IndexedDB via l’import existant,
+  annulation et état audio sans parole.
+- **Boucle A-B (#63)** : points A/B avec validation d’ordre, raccourcis `A`/`B`/`X`, retour à A
+  après compte à rebours 3-2-1 et fondu 12 ms, gestion pause/reprise/recherche/effacement/fin,
+  persistance pendant la session, marqueurs non colorés A triangle/trait continu et B
+  carré/pointillés.
+- **Enregistrement local de la performance (#64)** : capture voix seule via `MediaRecorder` sur le
+  flux micro de la session, indicateur textuel `● REC`, arrêt automatique (pause, fin, perte micro,
+  onglet masqué, sortie), résultat en URL Blob locale avec écoute et téléchargement, effacement
+  après confirmation, note de confidentialité et repli sans `MediaRecorder`.
+
+#### Documentation et tests
+
+- README, [`docs/evolutions-v1.1.md`](docs/evolutions-v1.1.md), limites et accessibilité mis à
+  jour ; nouveaux tests unitaires, contrôleur/UI et E2E Chromium (`e2e/evolutions.spec.ts`).
+
+#### Limites et validations non effectuées
+
+- Validation uniquement sous Chromium headless avec micro factice : micro/casque physiques,
+  qualité perçue de l’enregistrement et de la transposition, absence de clic sur matériel réel,
+  Firefox/Edge/Safari desktop/iOS/Android physiques, lecteurs d’écran réels et daltonisme outillé
+  restent **non testés** (critères non cochés dans [`docs/evolutions-v1.1.md`](docs/evolutions-v1.1.md)).
+- L’enregistrement est limité à la voix seule (pas de mix musique) et au format produit par le
+  `MediaRecorder` du navigateur ; aucune sauvegarde en bibliothèque ni historique entre sessions.
+
+### Extraction de mélodie par CLI (#52 à #58), hors application web
+
+#### Ajouté
 
 - **CLI `tools/chart` (#52)** : squelette Python 3.11+ sans dépendance obligatoire, `pyproject.toml`
   racine (`uv run extract`) et lanceur de secours `python3 tools/chart/extract.py`, configuration,
@@ -32,7 +75,7 @@ partir de la version 1.0.0 ; aucun tag n’est créé automatiquement par le dé
   recommandation **NO-GO** et garde-fous `verify:release` contre `tools/chart`, `.py`, `.onnx` et
   `.wasm` dans `dist/`.
 
-### Limites et validations non effectuées
+#### Limites et validations non effectuées
 
 - `uv` est absent de cet environnement : `uv run extract` n’a pas été exécuté ; le lanceur
   `python3 tools/chart/extract.py` et la suite Python stdlib (54 tests) sont validés.

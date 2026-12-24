@@ -66,21 +66,25 @@ Précisions :
 
 ### Vérifications automatiques exécutées
 
-| Commande                     | Résultat attendu                                    | Résultat local du 24 décembre 2026                                          |
-| ---------------------------- | --------------------------------------------------- | --------------------------------------------------------------------------- |
-| `npm run typecheck`          | 0 erreur                                            | Réussi (0 erreur), 24/12/2026                                               |
-| `npm run lint`               | 0 avertissement                                     | Réussi (0 avertissement), 24/12/2026                                        |
-| `npm run format:check`       | Tous fichiers conformes                             | Réussi (tous fichiers conformes), 24/12/2026                                |
-| `npm test`                   | Tous les tests Vitest verts                         | 60 fichiers, 523 tests verts, 24/12/2026                                    |
-| `npm run build`              | Build de production dans `dist/`                    | Réussi (`dist/`, 24/12/2026)                                                |
-| `npm run test:e2e`           | Playwright Chromium : session, qualité, mobile, PWA | 12 tests E2E verts (Chromium), 24/12/2026                                   |
-| `npm run verify:release`     | Bundle sans secret/fixture/source map               | Réussi (16 fichiers, 4,88 Mo, base `/`), 24/12/2026                         |
-| `npm run check:reproducible` | Deux builds identiques octet pour octet             | Réussi (16 fichiers identiques), 24/12/2026                                 |
-| `npm run measure:session`    | 3 lectures, rapport JSON desktop/mobile             | Desktop 60 fps / 0 frame > 33 ms ; mobile émulé 59,99 fps / 0 frame > 33 ms |
+| Commande                           | Résultat attendu                                                | Résultat local du 24 décembre 2026                                          |
+| ---------------------------------- | --------------------------------------------------------------- | --------------------------------------------------------------------------- |
+| `npm run typecheck`                | 0 erreur                                                        | Réussi (0 erreur), 24/12/2026                                               |
+| `npm run lint`                     | 0 avertissement                                                 | Réussi (0 avertissement), 24/12/2026                                        |
+| `npm run format:check`             | Tous fichiers conformes                                         | Réussi (tous fichiers conformes), 24/12/2026                                |
+| `npm test`                         | Tous les tests Vitest verts                                     | 70 fichiers, 580 tests verts, 24/12/2026 (évolutions #59–#64 incluses)      |
+| `npm run build`                    | Build de production dans `dist/`                                | Réussi (`dist/`, 24/12/2026)                                                |
+| `npm run test:e2e`                 | Playwright Chromium : session, qualité, mobile, PWA, évolutions | 16 tests E2E verts (Chromium), 24/12/2026                                   |
+| `npm run verify:release`           | Bundle sans secret/fixture/source map                           | Réussi (16 fichiers, 4,94 Mo, base `/`), 24/12/2026                         |
+| `npm run check:reproducible`       | Deux builds identiques octet pour octet                         | Réussi (16 fichiers identiques), 24/12/2026                                 |
+| `npm run measure:session`          | 3 lectures, rapport JSON desktop/mobile                         | Desktop 60 fps / 0 frame > 33 ms ; mobile émulé 59,99 fps / 0 frame > 33 ms |
+| `npm run measure:transpose`        | Artefact comparatif avant/après accepté                         | Réussi : démo +2/−3/+6/−6 et tons 440 Hz, `docs/transpose-validation.json`  |
+| `python3 tools/chart/run_tests.py` | Suite Python stdlib verte                                       | 54 tests verts, 24/12/2026                                                  |
 
 > Les compteurs exacts et les sorties finales sont consignés dans le rapport de livraison de
 > l’épopée #5 et dans `CHANGELOG.md`. Cette matrice ne doit pas être cochée sur la base d’un seul
-> test unitaire.
+> test unitaire. Les évolutions #59–#64 sont détaillées dans
+> [`evolutions-v1.1.md`](evolutions-v1.1.md) ; leurs critères matériels/navigateurs réels restent
+> explicitement non cochés.
 
 ## 3. Scénarios manuels détaillés
 
