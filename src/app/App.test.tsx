@@ -43,6 +43,11 @@ describe('App — fumée et routes', () => {
       title: 'Réglages — Karascope',
     },
     {
+      path: '/tuner',
+      heading: 'Tuner',
+      title: 'Tuner — Karascope',
+    },
+    {
       path: '/session/',
       heading: 'Session de chant',
       title: 'Session de chant — Karascope',
@@ -139,7 +144,8 @@ describe('App — navigation souris et clavier', () => {
     await user.click(screen.getByRole('link', { name: 'Retour à l’accueil' }));
     await user.click(screen.getByRole('link', { name: /Préparer les réglages/ }));
     expect(screen.getByRole('heading', { level: 1, name: 'Réglages' })).toBeInTheDocument();
-    expect(screen.getByLabelText('Périphérique d’entrée')).toBeDisabled();
+    expect(screen.getByLabelText('Décalage de latence')).toBeEnabled();
+    expect(screen.getByLabelText('Sensibilité du micro')).toBeEnabled();
   });
 });
 

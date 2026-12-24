@@ -1,27 +1,47 @@
+import { useState } from 'react';
 import { Link } from 'react-router-dom';
+import { loadLatencyOffsetMs, saveLatencyOffsetMs } from '../../audio/latency';
+import { loadPreferences, updatePreferences } from '../../storage';
 import { Button, buttonClassName, Field, Select } from '../../ui';
-import { IconArrowRight } from '../shell/icons';
+import { IconArrowRight, IconInfo } from '../shell/icons';
 
 const INPUT_OPTIONS = [
   { value: 'default', label: 'Micro par défaut du système' },
   { value: 'usb', label: 'Micro USB (exemple)' },
 ];
 
+function storageErrorMessage(error: unknown): string {
+  return error instanceof Error && error.message.trim().length > 0
+    ? error.message
+    : "Les réglages n'ont pas pu être enregistrés dans le stockage local du navigateur.";
+}
+
 export function SettingsPage() {
+  const [latencyDraft, setLatencyDraft] = useState(() => String(loadLatencyOffsetMs()));
+  const [latencySaved, setLatencySaved] = useState(() => loadLatencyOffsetMs());
+  const [latencyError, setLatencyError] = useState<string | null>(null);
+  const [sensitivityDraft, setSensitivityDraft] = useState(() =>
+    String(loadPreferences().micSensitivity),
+  );
+  const [sensitivitySaved, setSensitivitySaved] = useState(() => loadPreferences().micSensitivity);
+  const [sensitivityError, setSensitivityError] = useState<string | null>(null);
+
   return (
     <div className="page">
       <header className="page-head">
         <p className="eyebrow">Confort & accessibilité</p>
         <h1>Réglages</h1>
         <p className="page-head__lead">
-          Les réglages seront enregistrés uniquement sur cet appareil, dans le stockage local du
-          navigateur. Ils s’adapteront au micro et aux préférences de chaque personne.
+          Les réglages sont enregistrés uniquement sur cet appareil, dans le stockage local du
+          navigateur. La latence et la sensibilité du micro sont déjà actives ; les autres champs
+          seront reliés à la session et à la bibliothèque dans les prochaines étapes.
         </p>
       </header>
 
       <div className="callout callout--info" role="note">
-        <strong>Aperçu des prochains réglages.</strong> Les champs ci-dessous montrent les
-        composants accessibles du socle. Ils seront activés et persistés avec l’écran de session.
+        <strong>Réglages actifs.</strong> Le décalage de latence et la sensibilité du micro sont
+        enregistrés par appareil. Le choix du périphérique et la calibration complète arrivent avec
+        l’écran de session.
       </div>
 
       <div className="settings-grid">
@@ -38,7 +58,7 @@ export function SettingsPage() {
               label="Périphérique d’entrée"
               options={INPUT_OPTIONS}
               defaultValue="default"
-              hint="Le choix restera lié à cet appareil."
+              hint="Le choix restera lié à cet appareil. En attendant, sélectionnez votre micro dans le Tuner."
               disabled
             />
             <Field
@@ -46,13 +66,94 @@ export function SettingsPage() {
               label="Décalage de latence"
               type="number"
               inputMode="numeric"
-              min={-400}
-              max={400}
+              min={-300}
+              max={300}
               step={5}
-              defaultValue={0}
-              hint="En millisecondes, entre −400 et +400. Ajusté après un calibrage."
-              disabled
+              value={latencyDraft}
+              onChange={(event) => {
+                const raw = event.target.value;
+                setLatencyDraft(raw);
+                if (raw.trim() === '') return;
+                const parsed = Number(raw);
+                if (!Number.isFinite(parsed)) return;
+                try {
+                  setLatencySaved(saveLatencyOffsetMs(parsed));
+                  setLatencyError(null);
+                } catch (error) {
+                  setLatencyError(storageErrorMessage(error));
+                }
+              }}
+              onBlur={() => {
+                const parsed = latencyDraft.trim() === '' ? Number.NaN : Number(latencyDraft);
+                if (!Number.isFinite(parsed)) {
+                  setLatencyDraft(String(latencySaved));
+                  return;
+                }
+                try {
+                  const saved = saveLatencyOffsetMs(parsed);
+                  setLatencySaved(saved);
+                  setLatencyDraft(String(saved));
+                  setLatencyError(null);
+                } catch (error) {
+                  setLatencyError(storageErrorMessage(error));
+                }
+              }}
+              error={latencyError ?? undefined}
+              hint={`Enregistré sur cet appareil : ${latencySaved} ms. Entre −300 et +300 ms ; un offset positif avance la voix.`}
             />
+            <Field
+              id="mic-sensitivity"
+              label="Sensibilité du micro"
+              type="number"
+              inputMode="decimal"
+              min={0}
+              max={1}
+              step={0.05}
+              value={sensitivityDraft}
+              onChange={(event) => {
+                const raw = event.target.value;
+                setSensitivityDraft(raw);
+                if (raw.trim() === '') return;
+                const parsed = Number(raw);
+                if (!Number.isFinite(parsed) || parsed < 0 || parsed > 1) return;
+                try {
+                  const updated = updatePreferences({ micSensitivity: parsed });
+                  setSensitivitySaved(updated.micSensitivity);
+                  setSensitivityError(null);
+                } catch (error) {
+                  setSensitivityError(storageErrorMessage(error));
+                }
+              }}
+              onBlur={() => {
+                const parsed =
+                  sensitivityDraft.trim() === '' ? Number.NaN : Number(sensitivityDraft);
+                if (!Number.isFinite(parsed)) {
+                  setSensitivityDraft(String(sensitivitySaved));
+                  return;
+                }
+                const clamped = Math.min(1, Math.max(0, parsed));
+                try {
+                  const updated = updatePreferences({ micSensitivity: clamped });
+                  setSensitivitySaved(updated.micSensitivity);
+                  setSensitivityDraft(String(updated.micSensitivity));
+                  setSensitivityError(null);
+                } catch (error) {
+                  setSensitivityError(storageErrorMessage(error));
+                }
+              }}
+              error={sensitivityError ?? undefined}
+              hint={`Valeur enregistrée : ${sensitivitySaved} (0 = peu sensible, 1 = très sensible). Un réglage bas est plus sélectif avec le bruit de fond.`}
+            />
+            <p className="panel__hint tuner-link-hint">
+              <IconInfo size={16} />
+              Pour vérifier votre micro et votre voix sans chanson, ouvrez le Tuner.
+            </p>
+            <div>
+              <Link to="/tuner" className={buttonClassName('secondary')}>
+                Ouvrir le Tuner
+                <IconArrowRight size={16} />
+              </Link>
+            </div>
           </div>
         </section>
 

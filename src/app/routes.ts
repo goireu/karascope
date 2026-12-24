@@ -14,6 +14,7 @@ const PAGE_TITLES: Record<string, string> = {
   '/': 'Accueil',
   '/session': 'Session de chant',
   '/reglages': 'Réglages',
+  '/tuner': 'Tuner',
 };
 
 export function normalizePath(pathname: string): string {

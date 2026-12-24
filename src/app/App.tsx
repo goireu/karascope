@@ -5,6 +5,7 @@ import { HomePage } from './pages/HomePage';
 import { NotFoundPage } from './pages/NotFoundPage';
 import { SessionPage } from './pages/SessionPage';
 import { SettingsPage } from './pages/SettingsPage';
+import { TunerPage } from './pages/TunerPage';
 
 /** Routes de l'application, sans routeur, pour pouvoir être testées avec un routeur mémoire. */
 export function AppRoutes() {
@@ -15,6 +16,7 @@ export function AppRoutes() {
           <Route index element={<HomePage />} />
           <Route path="session" element={<SessionPage />} />
           <Route path="reglages" element={<SettingsPage />} />
+          <Route path="tuner" element={<TunerPage />} />
           <Route path="*" element={<NotFoundPage />} />
         </Route>
       </Routes>

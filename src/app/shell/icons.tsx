@@ -100,3 +100,13 @@ export function IconSpark(props: IconProps) {
     </Svg>
   );
 }
+
+export function IconInfo(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <circle cx="12" cy="12" r="9" />
+      <path d="M12 10.5v6" />
+      <path d="M12 7.5h.01" />
+    </Svg>
+  );
+}

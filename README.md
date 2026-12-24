@@ -3,21 +3,33 @@
 Karaoké local-first : paroles synchronisées, note cible et hauteur de votre voix dans le navigateur.
 Aucun compte, aucun backend : les chansons et les réglages restent sur votre appareil.
 
-## État du projet — socle v0.1
+## État du projet — socle v0.2
 
-Cette version correspond à l’épopée « Socle technique & qualité ». Elle fournit :
+Cette version couvre les épopées « Socle technique & qualité » et « Moteur audio & détection de
+hauteur ». Elle fournit :
 
-- un shell React accessible avec les écrans **Accueil** (`/`), **Session** (`/session`) et
-  **Réglages** (`/reglages`), en thème sombre et mouvement réduit ;
+- un shell React accessible avec les écrans **Accueil** (`/`), **Session** (`/session`),
+  **Réglages** (`/reglages`) et **Tuner** (`/tuner`), en thème sombre et mouvement réduit ;
 - un modèle de partition typé et validé à l’exécution (`chart.json`, secondes flottantes) ;
 - un parseur LRC standard et enrichi (métadonnées, mots, offset, erreurs localisées) ;
 - une chanson de démonstration libre de droits, **Au clair de la lune**, générée de façon
   déterministe (audio WAV PCM 48 kHz, LRC, partition, crédits, manifeste SHA-256) ;
 - un stockage local IndexedDB (CRUD des chansons, migration v1 → v2, gestion du quota) et des
-  préférences par appareil dans `localStorage`.
+  préférences par appareil dans `localStorage` ;
+- le moteur audio local : capture micro sans traitement voix, pipeline AudioWorklet sans retour
+  haut-parleurs, détecteur YIN 65–1200 Hz, conversion en note française et cents, post-traitement
+  robuste (plancher de bruit adaptatif, anti-saut d’octave, maintien 150 ms), transport
+  `AudioBufferSourceNode`, alignement de latence borné ±300 ms et calibration guidée ;
+- la page **Tuner** : démarrage explicite du micro, choix du périphérique, niveau, note, octave,
+  cents, clarté, état silence, historique de hauteur sur cinq secondes et erreurs françaises
+  traitables ;
+- les Réglages actifs pour le décalage de latence et la sensibilité du micro, persistés par
+  appareil.
 
-La capture micro, la détection de hauteur, le transport audio et la session de chant réelle
-arriveront dans les épopées suivantes. L’écran Session est pour l’instant un aperçu statique.
+La session de chant réelle (couloir de hauteur, paroles synchronisées, lecture d’une chanson) et
+la bibliothèque arriveront dans les épopées suivantes. L’écran Session est pour l’instant un
+aperçu statique. Les limites connues du moteur audio sont détaillées dans
+[`docs/audio-limites.md`](docs/audio-limites.md).
 
 ## Prérequis
 
@@ -56,14 +68,29 @@ servis.
 
 ```text
 src/
-  app/       coque applicative, routes, pages et styles
-  audio/     point d’entrée du futur moteur audio (placeholder)
+  app/       coque applicative, routes, pages (dont Tuner) et styles
+  audio/     capture micro, pipeline AudioWorklet, détecteur YIN, post-traitement,
+             transport, latence, moteur du Tuner
   song/      types, validation de partition, parseur LRC, démo
   storage/   IndexedDB des chansons et préférences locales
   ui/        tokens CSS et composants réutilisables accessibles
+docs/        limites et choix techniques du moteur audio
 scripts/     générateur déterministe de la démo
 public/demo/ fichiers générés de « Au clair de la lune »
 ```
+
+## Moteur audio et Tuner
+
+- Le module worklet est embarqué au build sous forme d’asset séparé
+  (`dist/assets/karascope-worklet-*.js`) et chargé via `?worker&url`.
+- Le micro n’est jamais ouvert au chargement : il démarre dans le Tuner après un clic, puis
+  s’arrête à la sortie de la page. Aucun son n’est renvoyé aux haut-parleurs.
+- Détecteur YIN (fenêtre 2048, hop 1024 à 48 kHz) : environ 1,1 ms par trame mesurés sur la machine
+  de développement, soit une large marge pour une cadence de 20 ms. Voir
+  [`docs/audio-limites.md`](docs/audio-limites.md) pour les limites, la robustesse au bruit et les
+  critères non vérifiables sans micro physique ni navigateur réel.
+- Le décalage manuel de latence (`−300` à `+300` ms, pas de 5 ms) et la sensibilité micro sont
+  modifiables dans **Réglages** et enregistrés par appareil dans `localStorage`.
 
 ## Démonstration « Au clair de la lune »
 

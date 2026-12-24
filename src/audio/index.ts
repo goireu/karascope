@@ -1,6 +1,14 @@
 /**
- * Point d'entrée du domaine audio.
- * La capture micro, l'AudioWorklet, la détection de hauteur et le transport
- * seront implémentés dans l'épopée « Moteur audio & détection de hauteur ».
+ * Point d'entrée du domaine audio : capture micro, pipeline AudioWorklet,
+ * détection de hauteur YIN, post-traitement, transport, latence et moteur du Tuner.
  */
-export const AUDIO_MODULE_STATUS = 'placeholder' as const;
+export * from './audioPipeline';
+export * from './latency';
+export * from './micCapture';
+export * from './pitchDetector';
+export * from './pitchPostprocess';
+export * from './pitchWorkletCore';
+export * from './ringBuffer';
+export * from './robustPitch';
+export * from './transport';
+export * from './tunerEngine';
