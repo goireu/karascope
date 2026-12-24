@@ -1,3 +1,5 @@
+import { normalizeBaseUrl } from '../basePath';
+
 /** Sous-ensemble minimal d'un ServiceWorker utilisé par le client de mise à jour. */
 export interface ServiceWorkerLike {
   state?: string;
@@ -95,8 +97,9 @@ export function startServiceWorkerUpdates(options: ServiceWorkerUpdateOptions = 
   };
 
   try {
-    const registrationPromise = container.register(options.scriptUrl ?? '/sw.js', {
-      scope: options.scope ?? '/',
+    const baseUrl = normalizeBaseUrl(import.meta.env.BASE_URL);
+    const registrationPromise = container.register(options.scriptUrl ?? `${baseUrl}sw.js`, {
+      scope: options.scope ?? baseUrl,
     });
     if (registrationPromise && typeof registrationPromise.then === 'function') {
       void registrationPromise.then(trackRegistration).catch(() => {

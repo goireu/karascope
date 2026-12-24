@@ -2,7 +2,17 @@ import react from '@vitejs/plugin-react';
 import { defineConfig } from 'vitest/config';
 import { pwaServiceWorkerPlugin } from './scripts/pwaPlugin.ts';
 
+function resolveBase(raw: string | undefined): string {
+  const trimmed = (raw ?? '/').trim();
+  if (trimmed.length === 0 || trimmed === '/') return '/';
+  const withLeading = trimmed.startsWith('/') ? trimmed : `/${trimmed}`;
+  return withLeading.endsWith('/') ? withLeading : `${withLeading}/`;
+}
+
 export default defineConfig({
+  // Base de déploiement statique : `KARASCOPE_BASE=/karascope/ npm run build`
+  // (ou `vite build --base=/karascope/`). `import.meta.env.BASE_URL` en dérive.
+  base: resolveBase(process.env.KARASCOPE_BASE),
   plugins: [react(), pwaServiceWorkerPlugin()],
   server: {
     port: 5173,

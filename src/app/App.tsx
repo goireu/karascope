@@ -1,4 +1,5 @@
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+import { normalizeBasePath } from '../basePath';
 import { isOnboardingDone } from '../storage';
 import { ToastProvider } from '../ui';
 import { AppShell } from './shell/AppShell';
@@ -38,10 +39,16 @@ export function AppRoutes() {
   );
 }
 
+export interface AppProps {
+  /** Base de déploiement (par défaut `import.meta.env.BASE_URL`). */
+  basename?: string;
+}
+
 /** Composant racine de Karascope. */
-export function App() {
+export function App({ basename }: AppProps = {}) {
+  const resolvedBasename = normalizeBasePath(basename ?? import.meta.env.BASE_URL);
   return (
-    <BrowserRouter>
+    <BrowserRouter basename={resolvedBasename === '/' ? undefined : resolvedBasename}>
       <AppRoutes />
     </BrowserRouter>
   );

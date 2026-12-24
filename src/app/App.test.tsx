@@ -80,6 +80,21 @@ describe('App — fumée et routes', () => {
     expect(document.title).toBe(title);
   });
 
+  it('respecte une base de déploiement sous-chemin dans le routeur (#51)', () => {
+    window.history.pushState({}, '', '/karascope/session');
+    render(<App basename="/karascope" />);
+    expect(screen.getByRole('heading', { level: 1, name: 'Session de chant' })).toBeInTheDocument();
+    const nav = screen.getByRole('navigation', { name: 'Navigation principale' });
+    expect(within(nav).getByRole('link', { name: 'Session' })).toHaveAttribute(
+      'href',
+      '/karascope/session',
+    );
+    expect(within(nav).getByRole('link', { name: 'Réglages' })).toHaveAttribute(
+      'href',
+      '/karascope/reglages',
+    );
+  });
+
   it('donne un titre de document différent à chaque écran', async () => {
     const user = userEvent.setup();
     render(<App />);

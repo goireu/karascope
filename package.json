@@ -1,7 +1,7 @@
 {
   "name": "karascope",
   "private": true,
-  "version": "0.4.0",
+  "version": "1.0.0",
   "description": "Karaoké local-first : paroles, note cible et hauteur de votre voix dans le navigateur.",
   "type": "module",
   "scripts": {
@@ -19,7 +19,9 @@
     "generate:demo": "node scripts/generate-demo.mjs",
     "generate:e2e-fixture": "node scripts/generate-e2e-fixture.mjs",
     "test:e2e": "playwright test",
-    "measure:session": "node scripts/measure-session.mjs"
+    "measure:session": "node scripts/measure-session.mjs",
+    "verify:release": "node scripts/verify-release.mjs",
+    "check:reproducible": "node scripts/check-reproducibility.mjs"
   },
   "engines": {
     "node": ">=22.12"

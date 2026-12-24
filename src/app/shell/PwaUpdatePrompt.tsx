@@ -4,6 +4,7 @@ import {
   startServiceWorkerUpdates,
   type ServiceWorkerLike,
 } from '../../pwa/serviceWorkerClient';
+import { normalizeBaseUrl } from '../../basePath';
 import { Button } from '../../ui';
 
 export interface PwaUpdatePromptProps {
@@ -34,9 +35,7 @@ export function PwaUpdatePrompt({
 
   useEffect(() => {
     if (!enabled) return;
-    const rawBase = import.meta.env.BASE_URL;
-    const base = typeof rawBase === 'string' && rawBase.length > 0 ? rawBase : '/';
-    const normalizedBase = base.endsWith('/') ? base : `${base}/`;
+    const normalizedBase = normalizeBaseUrl(import.meta.env.BASE_URL);
     const stop = startUpdates({
       scriptUrl: `${normalizedBase}sw.js`,
       scope: normalizedBase,

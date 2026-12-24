@@ -89,6 +89,21 @@ describe('client service worker — mise à jour non bloquante (#43)', () => {
     stop();
   });
 
+  it('utilise la base de déploiement pour le script et le périmètre par défaut (#51)', async () => {
+    vi.stubEnv('BASE_URL', '/karascope/');
+    try {
+      const { container } = createContainer();
+      const stop = startServiceWorkerUpdates({ container });
+      await flush();
+      expect(container.register).toHaveBeenCalledWith('/karascope/sw.js', {
+        scope: '/karascope/',
+      });
+      stop();
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it('ne signale pas la première installation et détecte un worker en attente', async () => {
     const first = createContainer(null);
     const firstUpdates = vi.fn();
