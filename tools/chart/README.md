@@ -134,3 +134,24 @@ Sorties dans `--out` :
 
 `--lyrics paroles.lrc` ajoute les lignes horodatées LRC au champ `lyrics` de la partition (sans
 alignement mot à mot automatique).
+
+## Corpus de validation et métriques (#56)
+
+Le corpus local libre de droits est décrit dans
+[`corpus/manifest.json`](corpus/manifest.json) et [`corpus/README.md`](corpus/README.md) :
+7 extraits (démo « Au clair de la lune » + 6 signaux synthétiques déterministes) avec provenance,
+droits, particularités, annotation et empreinte SHA-256. Les WAV synthétiques sont régénérables
+avec `python3 tools/chart/generate_fixtures.py`.
+
+```bash
+python3 tools/chart/evaluate_corpus.py \
+  --json docs/extraction-validation.json \
+  --markdown docs/extraction-validation.md
+```
+
+L'évaluation apparie les notes à ±50 cents et ±100 ms de début (appariement biparti maximal) et
+calcule précision, rappel et F1 par extrait, backend (`crepe`, `pyin`) et réglage (`default`,
+`strict`). Le rapport versionné [`docs/extraction-validation.md`](../../docs/extraction-validation.md)
+contient les résultats, les seuils proposés (recommandée / relecture manuelle / non recommandée)
+et les limites explicites (voix mixée, chœurs, fausses notes, instruments graves). Les vrais
+backends et les enregistrements réels sous droits restent non mesurés ici.

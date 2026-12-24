@@ -1,0 +1,136 @@
+{
+  "schemaVersion": 1,
+  "title": "Corpus de validation de l'extraction de mélodie (#56)",
+  "description": "Corpus local de 7 extraits : 1 référence libre de droits (démo) et 6 signaux synthétiques déterministes. Aucun enregistrement ni œuvre protégée n'est versionné.",
+  "excerpts": [
+    {
+      "id": "demo-au-clair-de-la-lune",
+      "title": "Au clair de la lune — mélodie guide et accompagnement synthétisés",
+      "audio": "public/demo/au-clair-de-la-lune.wav",
+      "audioSha256": "9f4870719d6e96d092f1a2236d1d73aaf1a1a638236c095fab57ab367988bb34",
+      "duration": 45.0,
+      "annotation": {
+        "type": "chart",
+        "path": "public/demo/au-clair-de-la-lune.chart.json",
+        "mergeContiguousSamePitch": true
+      },
+      "separation": "simulated",
+      "source": "scripts/generate-demo.mjs (synthèse Karascope de la mélodie guide, de l'accompagnement et des clics) ; paroles et mélodie traditionnelles du domaine public.",
+      "rights": "Domaine public pour la mélodie et le premier couplet traditionnels ; audio entièrement synthétisé par le dépôt, aucun enregistrement ni interprétation sous droit d'auteur (voir public/demo/CREDITS.md).",
+      "particularities": "Cas de référence complet : intro/outro instrumentales, accords, basse, clics et mélodie ; la vérité terrain est le chart de la démo (44 notes avant fusion des notes contiguës de même hauteur)."
+    },
+    {
+      "id": "sinus-440-synthetique",
+      "title": "Sinus pur 440 Hz",
+      "audio": "tools/chart/corpus/audio/sinus-440-synthetique.wav",
+      "audioSha256": "dc87d1fd3e5e2b1716632351331a80a673491a237e8d11d267559bdca26341a5",
+      "duration": 2.0,
+      "annotation": {
+        "type": "inline",
+        "notes": [{ "start": 0.0, "end": 2.0, "midi": 69 }]
+      },
+      "separation": "none",
+      "generator": "karascope_chart.synthesis:sine(440, 2.0, 0.5)",
+      "source": "Signal synthétique généré localement par tools/chart/generate_fixtures.py.",
+      "rights": "Création synthétique sans emprunt à une œuvre existante ; aucune restriction tierce.",
+      "particularities": "Contrôle de justesse (< 25 cents) et de durée d'une note unique stable sur voix isolée."
+    },
+    {
+      "id": "melodie-trois-notes",
+      "title": "Mélodie synthétique de trois notes avec silences",
+      "audio": "tools/chart/corpus/audio/melodie-trois-notes.wav",
+      "audioSha256": "a985cba89e187d31ea4df966a49970e0a0b0e6a11272f03ddaaa317453a146b7",
+      "duration": 3.0,
+      "annotation": {
+        "type": "inline",
+        "notes": [
+          { "start": 0.0, "end": 0.8, "midi": 57 },
+          { "start": 1.0, "end": 1.8, "midi": 60 },
+          { "start": 2.0, "end": 2.8, "midi": 64 }
+        ]
+      },
+      "separation": "none",
+      "generator": "karascope_chart.synthesis:melody_three_notes()",
+      "source": "Signal synthétique généré localement par tools/chart/generate_fixtures.py.",
+      "rights": "Création synthétique sans emprunt à une œuvre existante ; aucune restriction tierce.",
+      "particularities": "Silences de 200 ms entre les notes et enveloppes douces ; notes de hauteurs 220, 261,6 et 329,6 Hz."
+    },
+    {
+      "id": "melodie-vibrato-50c",
+      "title": "Deux notes soutenues avec vibrato ±50 cents",
+      "audio": "tools/chart/corpus/audio/melodie-vibrato-50c.wav",
+      "audioSha256": "eba60f626a2e3287fd430218ca996d972d400c0972d5c66a4f74d2a51ba0bad5",
+      "duration": 3.0,
+      "annotation": {
+        "type": "inline",
+        "notes": [
+          { "start": 0.0, "end": 1.5, "midi": 69 },
+          { "start": 1.5, "end": 3.0, "midi": 67 }
+        ]
+      },
+      "separation": "none",
+      "generator": "karascope_chart.synthesis:melody_vibrato()",
+      "source": "Signal synthétique généré localement par tools/chart/generate_fixtures.py.",
+      "rights": "Création synthétique sans emprunt à une œuvre existante ; aucune restriction tierce.",
+      "particularities": "Vibrato sinusoïdal de ±50 cents à 5,5 Hz autour de La4 puis Sol4 ; vérifie l'absence de notes alternées."
+    },
+    {
+      "id": "melodie-harmonique",
+      "title": "Mélodie à timbre harmonique enrichi",
+      "audio": "tools/chart/corpus/audio/melodie-harmonique.wav",
+      "audioSha256": "821de43e4b346cf5aba42daaa55c77210d1808e69a143b39b4e0eb4149f9740e",
+      "duration": 2.4,
+      "annotation": {
+        "type": "inline",
+        "notes": [
+          { "start": 0.0, "end": 0.6, "midi": 60 },
+          { "start": 0.6, "end": 1.2, "midi": 62 },
+          { "start": 1.2, "end": 1.8, "midi": 64 },
+          { "start": 1.8, "end": 2.4, "midi": 65 }
+        ]
+      },
+      "separation": "none",
+      "generator": "karascope_chart.synthesis:melody_harmonic()",
+      "source": "Signal synthétique généré localement par tools/chart/generate_fixtures.py.",
+      "rights": "Création synthétique sans emprunt à une œuvre existante ; aucune restriction tierce.",
+      "particularities": "Quatre harmoniques par note et notes conjointes contiguës : teste le suivi de hauteur malgré les harmoniques."
+    },
+    {
+      "id": "voix-mixee-accompagnement",
+      "title": "Voix simulée mixée à une basse et un accompagnement",
+      "audio": "tools/chart/corpus/audio/voix-mixee-accompagnement.wav",
+      "audioSha256": "411d2328b0af9df13213f4f430df24f919d441957ebf65e8e244108fdcd1002f",
+      "duration": 2.8,
+      "annotation": {
+        "type": "inline",
+        "notes": [
+          { "start": 0.0, "end": 0.7, "midi": 60 },
+          { "start": 0.7, "end": 1.4, "midi": 64 },
+          { "start": 1.4, "end": 2.1, "midi": 62 },
+          { "start": 2.1, "end": 2.8, "midi": 60 }
+        ]
+      },
+      "separation": "none",
+      "generator": "karascope_chart.synthesis:mixed_voice_accompaniment()",
+      "source": "Signal synthétique généré localement par tools/chart/generate_fixtures.py.",
+      "rights": "Création synthétique sans emprunt à une œuvre existante ; aucune restriction tierce.",
+      "particularities": "Limite voix mixée : la mélodie est superposée à une basse (Do2/Sol2) et un accord ; le backend simulé ne réalise pas une séparation neuronale réelle."
+    },
+    {
+      "id": "controle-silence-bruit",
+      "title": "Contrôle négatif : silence puis bruit blanc",
+      "audio": "tools/chart/corpus/audio/controle-silence-bruit.wav",
+      "audioSha256": "a6441c0c426698666613e97cce779803a0aaea3b1d0ddf40459f9ac765f8179b",
+      "duration": 2.0,
+      "annotation": {
+        "type": "inline",
+        "notes": []
+      },
+      "separation": "none",
+      "generator": "karascope_chart.synthesis:negative_silence_noise()",
+      "source": "Signal synthétique généré localement par tools/chart/generate_fixtures.py.",
+      "rights": "Création synthétique sans emprunt à une œuvre existante ; aucune restriction tierce.",
+      "particularities": "Contrôle négatif : 1 s de silence puis 1 s de bruit blanc gaussien (graine fixe) ; aucune note ne doit être produite."
+    }
+  ]
+}
