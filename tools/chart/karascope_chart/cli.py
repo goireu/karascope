@@ -12,6 +12,7 @@ from .audio import inspect_wav, sha256_file
 from .config import ExtractionConfig, ensure_output_dir, parse_args, validate_config
 from .errors import ChartToolError
 from .logging_utils import Progress, configure_logging
+from .separation import purge_cache, result_to_dict, separate_voice
 
 PLANNED_STEPS = [
     ("separation", "Séparation de la voix (stem)"),
@@ -131,16 +132,49 @@ def run_extraction(config: ExtractionConfig, logger: Any) -> int:
         logger.info("Mode plan seulement : manifeste écrit dans %s", config.out / "manifest.json")
         return 0
 
-    # Squelette #52 : les traitements lourds sont branchés dans les issues suivantes.
-    for index, (_, title) in enumerate(PLANNED_STEPS, start=1):
+    if config.purge_cache:
+        logger.info("Purge du cache demandée avant traitement.")
+        purge_cache(config.cache_dir, logger=logger)
+
+    progress.step(1, PLANNED_STEPS[0][1])
+    separation = separate_voice(
+        config.audio,
+        mode=config.separation,
+        model=config.model,
+        device=config.device,
+        stem_path=config.stem,
+        cache_dir=config.cache_dir,
+        use_cache=config.use_cache,
+        segment_seconds=config.segment_seconds,
+        output_dir=config.out,
+        progress=progress,
+        logger=logger,
+    )
+    logger.info(
+        "Séparation : moteur=%s device=%s cache=%s stem=%s",
+        separation.engine,
+        separation.device_used,
+        "réutilisé" if separation.cache_hit else "écrit",
+        separation.stem_path,
+    )
+    for index, (_, title) in enumerate(PLANNED_STEPS[1:], start=2):
         progress.step(index, f"{title} (à venir)")
+
     steps = planned_steps("pending")
+    steps[0] = {
+        "id": "separation",
+        "title": PLANNED_STEPS[0][1],
+        "status": "completed",
+        "details": result_to_dict(separation),
+    }
+    outputs = [{"path": str(separation.stem_path), "kind": "voice-stem"}]
     manifest = build_manifest(
         config,
         audio_duration=info.duration,
         audio_sha256=audio_sha256,
         steps=steps,
-        outputs=[],
+        outputs=outputs,
+        extra={"separation": result_to_dict(separation)},
     )
     write_json(config.out / "manifest.json", manifest)
     logger.info("Manifeste écrit dans %s", config.out / "manifest.json")
