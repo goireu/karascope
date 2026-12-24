@@ -1,3 +1,5 @@
+import { filterLyricsText } from './lyricsFilter';
+
 /**
  * Moteur pur de l'assistant LRC tap-to-sync (#62).
  *
@@ -52,7 +54,7 @@ export function parseSyncLines(input: string): LrcSyncLine[] {
       previous = line;
       line = line.replace(/^\[\d{1,3}:[0-5]\d(?:[.:]\d{1,3})?\]\s*/, '').trim();
     }
-    const text = line.replace(/\s+/g, ' ').trim();
+    const text = filterLyricsText(line);
     if (text.length > 0) lines.push({ text, time: null });
   }
   return lines;
@@ -174,14 +176,21 @@ export function exportSyncLrc(
     );
   }
   const output: string[] = [];
-  const title = metadata.title?.trim();
-  const artist = metadata.artist?.trim();
-  const album = metadata.album?.trim();
+  const title = metadata.title ? filterLyricsText(metadata.title) : '';
+  const artist = metadata.artist ? filterLyricsText(metadata.artist) : '';
+  const album = metadata.album ? filterLyricsText(metadata.album) : '';
   if (title) output.push(`[ti:${title}]`);
   if (artist) output.push(`[ar:${artist}]`);
   if (album) output.push(`[al:${album}]`);
+  let exported = 0;
   for (const line of lines) {
-    output.push(`${formatLrcTimestamp(line.time ?? 0)} ${line.text}`);
+    const text = filterLyricsText(line.text);
+    if (text.length === 0) continue;
+    output.push(`${formatLrcTimestamp(line.time ?? 0)} ${text}`);
+    exported += 1;
+  }
+  if (exported === 0) {
+    throw new Error('Aucune parole à exporter : les lignes ne contiennent aucun texte conservé.');
   }
   return `${output.join('\n')}\n`;
 }

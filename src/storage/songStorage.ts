@@ -1,4 +1,4 @@
-import type { Chart, Song, SongDraft, SongPatch, SongSummary } from '../song/types';
+import type { Chart, LyricsLine, Song, SongDraft, SongPatch, SongSummary } from '../song/types';
 import { assertValidChart, ChartValidationError } from '../song/validation';
 import {
   InvalidSongDataError,
@@ -23,6 +23,7 @@ interface StoredSong {
   id: string;
   chart: Chart;
   lrcText?: string;
+  lyricsLines?: LyricsLine[];
   audioFileName: string;
   audioMimeType: string;
   audioSize: number;
@@ -266,6 +267,7 @@ function buildSong(record: StoredSong, audio: Blob, chart: Chart): Song {
   };
   if (chart.artist !== undefined) song.artist = chart.artist;
   if (record.lrcText !== undefined) song.lrcText = record.lrcText;
+  if (record.lyricsLines !== undefined) song.lyricsLines = record.lyricsLines;
   return song;
 }
 
@@ -350,6 +352,7 @@ export async function openSongStorage(options: SongStorageOptions = {}): Promise
         updatedAt: timestamp,
       };
       if (draft.lrcText !== undefined) record.lrcText = draft.lrcText;
+      if (draft.lyricsLines !== undefined) record.lyricsLines = draft.lyricsLines;
 
       try {
         return await runTransaction(
@@ -485,6 +488,15 @@ export async function openSongStorage(options: SongStorageOptions = {}): Promise
                   ? patch.lrcText
                   : record.lrcText;
             if (nextLrcText !== undefined) updated.lrcText = nextLrcText;
+            const nextLyricsLines =
+              patch.lyricsLines === null
+                ? undefined
+                : patch.lyricsLines !== undefined
+                  ? patch.lyricsLines
+                  : patch.lrcText !== undefined
+                    ? undefined
+                    : record.lyricsLines;
+            if (nextLyricsLines !== undefined) updated.lyricsLines = nextLyricsLines;
 
             await requestToPromise(songs.put(updated));
             if (patch.audio !== undefined) {

@@ -1,6 +1,6 @@
 /** Taille maximale acceptée pour un fichier audio importé : 50 Mo. */
 export const MAX_AUDIO_BYTES = 50 * 1024 * 1024;
-/** Taille maximale acceptée pour un fichier texte (LRC ou partition) : 2 Mo. */
+/** Taille maximale acceptée pour un fichier texte (paroles LRC/SRT ou partition) : 2 Mo. */
 export const MAX_TEXT_BYTES = 2 * 1024 * 1024;
 
 const ALLOWED_AUDIO_EXTENSIONS = ['.mp3', '.wav', '.ogg'] as const;
@@ -23,6 +23,9 @@ export type ImportErrorCode =
   | 'CHART_TOO_LONG'
   | 'LRC_INVALID'
   | 'LRC_TOO_LONG'
+  | 'SRT_INVALID'
+  | 'SRT_TOO_LONG'
+  | 'LYRICS_FORMAT'
   | 'TITLE_REQUIRED';
 
 /** Erreur d'import avec message français prêt à afficher. */

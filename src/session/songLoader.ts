@@ -1,4 +1,5 @@
 import { DEMO_SONG_ID, createDemoSongDraft, fetchDemoSongDraft, parseLrc } from '../song';
+import { filterLyricsLines } from '../song/lyricsFilter';
 import type { Chart, LyricsLine } from '../song/types';
 import { assertValidChart } from '../song/validation';
 import { openSongStorage } from '../storage';
@@ -48,6 +49,7 @@ function buildLoadedSong(
   audio: Blob,
   lrcText: string | undefined,
   source: SessionSongSource,
+  lyricsLines?: LyricsLine[],
 ): LoadedSessionSong {
   const validated = assertValidChart(chart);
   if (!(audio instanceof Blob)) {
@@ -55,10 +57,12 @@ function buildLoadedSong(
   }
   let lyrics: LyricsLine[];
   try {
-    if (typeof lrcText === 'string' && lrcText.trim().length > 0) {
+    if (Array.isArray(lyricsLines) && lyricsLines.length > 0) {
+      lyrics = filterLyricsLines(lyricsLines);
+    } else if (typeof lrcText === 'string' && lrcText.trim().length > 0) {
       lyrics = parseLrc(lrcText).lines;
     } else {
-      lyrics = [...(validated.lyrics ?? [])];
+      lyrics = filterLyricsLines(validated.lyrics ?? []);
     }
   } catch (error) {
     const detail =
@@ -70,7 +74,7 @@ function buildLoadedSong(
     );
   }
   if (validated.lyrics && validated.lyrics.length > 0 && lyrics.length === 0) {
-    lyrics = [...validated.lyrics];
+    lyrics = filterLyricsLines(validated.lyrics);
   }
   return {
     id: validated.id,
@@ -101,7 +105,13 @@ export async function loadDemoSessionSong(
   try {
     storage = await storageFactory();
     const stored = await storage.getSong(demoId);
-    const loaded = buildLoadedSong(stored.chart, stored.audio, stored.lrcText, 'storage');
+    const loaded = buildLoadedSong(
+      stored.chart,
+      stored.audio,
+      stored.lrcText,
+      'storage',
+      stored.lyricsLines,
+    );
     return { ...loaded, id: stored.id };
   } catch {
     // Absence en base, IndexedDB indisponible ou enregistrement corrompu :
@@ -116,7 +126,13 @@ export async function loadDemoSessionSong(
 
   try {
     const draft = await fetchDemoSongDraft(dependencies.fetchImpl);
-    const loaded = buildLoadedSong(draft.chart, draft.audio, draft.lrcText, 'files');
+    const loaded = buildLoadedSong(
+      draft.chart,
+      draft.audio,
+      draft.lrcText,
+      'files',
+      draft.lyricsLines,
+    );
     return loaded;
   } catch (error) {
     if (error instanceof SessionLoadError) throw error;
@@ -154,7 +170,13 @@ export async function loadSessionSong(
   try {
     storage = await storageFactory();
     const stored = await storage.getSong(requested);
-    const loaded = buildLoadedSong(stored.chart, stored.audio, stored.lrcText, 'storage');
+    const loaded = buildLoadedSong(
+      stored.chart,
+      stored.audio,
+      stored.lrcText,
+      'storage',
+      stored.lyricsLines,
+    );
     return { ...loaded, id: stored.id };
   } catch (error) {
     if (error instanceof SessionLoadError) throw error;

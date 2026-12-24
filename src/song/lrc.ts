@@ -1,3 +1,4 @@
+import { filterLyricsText, stripLyricsStyleTags } from './lyricsFilter';
 import type { LyricsLine, LyricWord } from './types';
 
 /** Erreur de syntaxe LRC, localisée sur une ligne précise. */
@@ -45,10 +46,6 @@ interface InternalEntry {
   text: string;
   words: InternalWord[] | null;
   order: number;
-}
-
-function collapseWhitespace(value: string): string {
-  return value.replace(/\s+/g, ' ').trim();
 }
 
 function parseTimestampContent(content: string, line: number, excerpt: string): number {
@@ -108,8 +105,12 @@ function parseLineText(
   line: number,
   excerpt: string,
 ): ParsedText | null {
-  if (!textPart.includes('<')) {
-    const text = collapseWhitespace(textPart);
+  // Les balises de style SRT/LRC (HTML, ASS) sont retirées avant l'analyse des
+  // mots horodatés afin de ne pas les confondre avec des balises `<mm:ss.xx>`.
+  const cleanedPart = stripLyricsStyleTags(textPart, { keepWordTimestamps: true });
+
+  if (!/<\d/.test(cleanedPart)) {
+    const text = filterLyricsText(cleanedPart);
     return text.length > 0 ? { text, words: null } : null;
   }
 
@@ -118,8 +119,8 @@ function parseLineText(
   let cursor = 0;
   WORD_TAG_RE.lastIndex = 0;
   let match: RegExpExecArray | null;
-  while ((match = WORD_TAG_RE.exec(textPart)) !== null) {
-    const chunk = collapseWhitespace(textPart.slice(cursor, match.index));
+  while ((match = WORD_TAG_RE.exec(cleanedPart)) !== null) {
+    const chunk = filterLyricsText(cleanedPart.slice(cursor, match.index));
     if (chunk.length > 0) {
       words.push({ start: currentStart, text: chunk });
     }
@@ -131,11 +132,11 @@ function parseLineText(
     cursor = match.index + match[0].length;
   }
 
-  const tail = textPart.slice(cursor);
+  const tail = cleanedPart.slice(cursor);
   if (tail.includes('<')) {
     throw new LrcParseError(line, excerpt, 'balise de mot non fermée');
   }
-  const tailText = collapseWhitespace(tail);
+  const tailText = filterLyricsText(tail);
   if (tailText.length > 0) {
     words.push({ start: currentStart, text: tailText });
   }

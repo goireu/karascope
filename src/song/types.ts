@@ -58,12 +58,17 @@ export interface Chart {
   pitchCurve?: PitchPoint[];
 }
 
-/** Chanson prête à être enregistrée : partition + audio + paroles LRC éventuelles. */
+/** Chanson prête à être enregistrée : partition + audio + paroles éventuelles. */
 export interface SongDraft {
   chart: Chart;
   audio: Blob;
   audioFileName: string;
   lrcText?: string;
+  /**
+   * Lignes de paroles déjà analysées et filtrées (par exemple un import SRT
+   * dont les fins de cue ne tiennent pas dans le format LRC).
+   */
+  lyricsLines?: LyricsLine[];
 }
 
 /** Chanson persistée dans le stockage local, telle que manipulée par l'application. */
@@ -98,4 +103,5 @@ export interface SongPatch {
   audio?: Blob;
   audioFileName?: string;
   lrcText?: string | null;
+  lyricsLines?: LyricsLine[] | null;
 }

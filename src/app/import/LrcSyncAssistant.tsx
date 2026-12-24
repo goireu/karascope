@@ -283,9 +283,14 @@ export function LrcSyncAssistant({
             value={rawText}
             rows={5}
             placeholder="Collez ici les paroles non synchronisées…"
+            aria-describedby="lrc-assistant-filter-hint"
             onChange={(event) => handleTextChange(event.target.value)}
             data-testid="lrc-assistant-text"
           />
+          <span id="lrc-assistant-filter-hint" className="ui-field__hint">
+            Les emojis, symboles décoratifs et balises de style sont retirés automatiquement : le
+            texte et la ponctuation sont conservés.
+          </span>
         </label>
 
         {audioUrl ? (

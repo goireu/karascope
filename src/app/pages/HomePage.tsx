@@ -134,8 +134,9 @@ export function HomePage({ storageFactory, storageManager }: LibrarySectionProps
             </span>
             <h3>Des paroles alignées</h3>
             <p>
-              Les fichiers LRC standard ou enrichis mot à mot se synchronisent sur la partition,
-              avec un décalage global maîtrisé.
+              Les fichiers LRC standard ou enrichis mot à mot et les sous-titres SRT se
+              synchronisent sur la partition, avec un décalage global maîtrisé et des paroles
+              filtrées (texte et ponctuation uniquement).
             </p>
           </article>
           <article className="card">
@@ -201,7 +202,7 @@ export function HomePage({ storageFactory, storageManager }: LibrarySectionProps
           <li className="step-card">
             <span className="step-card__number">01</span>
             <h3>Choisir une chanson</h3>
-            <p>La bibliothèque locale et l’assistant d’import audio, LRC et partition.</p>
+            <p>La bibliothèque locale et l’assistant d’import audio, LRC/SRT et partition.</p>
           </li>
           <li className="step-card">
             <span className="step-card__number">02</span>

@@ -19,6 +19,15 @@ export {
 export type { ValidationIssue, ValidationResult } from './validation';
 export { LrcParseError, parseLrc } from './lrc';
 export type { LrcMetadata, ParsedLrc } from './lrc';
+export { SrtParseError, parseSrt, srtLinesToLrc } from './srt';
+export type { ParsedSrt } from './srt';
+export {
+  decodeHtmlEntities,
+  filterLyricsLines,
+  filterLyricsText,
+  filterLyricsTextLines,
+  stripLyricsStyleTags,
+} from './lyricsFilter';
 export {
   createDemoSongDraft,
   demoAssetUrl,

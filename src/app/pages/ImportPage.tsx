@@ -4,9 +4,9 @@ import {
   buildFinalChart,
   decodeAudioFile,
   parseChartFile,
-  parseLrcFile,
+  parseLyricsFile,
   validateChartDuration,
-  validateLrcDuration,
+  validateLyricsDuration,
   type AudioDecoder,
   type AudioFileInfo,
   type ImportedLrcFile,
@@ -39,8 +39,8 @@ function errorText(error: unknown, fallback: string): string {
 const EXAMPLE_CHART_HREF = `${(import.meta.env.BASE_URL ?? '/').replace(/\/$/, '')}/exemple-chart.json`;
 
 /**
- * Assistant d'import local en trois étapes : audio décodé, paroles LRC et
- * partition obligatoire, puis résumé et enregistrement transactionnel.
+ * Assistant d'import local en trois étapes : audio décodé, paroles LRC ou SRT
+ * et partition obligatoire, puis résumé et enregistrement transactionnel.
  * Rien n'est écrit dans IndexedDB avant la validation finale.
  */
 export function ImportPage({ decodeAudio, storageFactory }: ImportPageProps = {}) {
@@ -120,10 +120,10 @@ export function ImportPage({ decodeAudio, storageFactory }: ImportPageProps = {}
       if (!artistTouched) setArtist(imported.chart.artist ?? '');
       if (lrcImported) {
         try {
-          validateLrcDuration(lrcImported.parsed, imported.chart.duration);
+          validateLyricsDuration(lrcImported.parsed, imported.chart.duration, lrcImported.format);
           setLrcError(null);
         } catch (caught) {
-          setLrcError(errorText(caught, 'Le fichier LRC dépasse la durée de la partition.'));
+          setLrcError(errorText(caught, 'Le fichier de paroles dépasse la durée de la partition.'));
         }
       }
     } catch (caught) {
@@ -146,7 +146,7 @@ export function ImportPage({ decodeAudio, storageFactory }: ImportPageProps = {}
     }
     try {
       const duration = chartImported?.chart.duration ?? audioInfo.duration;
-      const imported = await parseLrcFile(file, duration);
+      const imported = await parseLyricsFile(file, duration);
       if (token !== lrcToken.current) return;
       setLrcImported(imported);
     } catch (caught) {
@@ -154,7 +154,7 @@ export function ImportPage({ decodeAudio, storageFactory }: ImportPageProps = {}
       setLrcError(
         errorText(
           caught,
-          "Le fichier LRC n'a pas pu être validé. Vérifiez son contenu et sa durée.",
+          "Le fichier de paroles n'a pas pu être validé. Vérifiez son contenu et sa durée.",
         ),
       );
     }
@@ -175,14 +175,21 @@ export function ImportPage({ decodeAudio, storageFactory }: ImportPageProps = {}
     let storage: ImportStorage | null = null;
     try {
       const finalChart = buildFinalChart(chartImported.chart, { title, artist });
-      if (lrcImported) validateLrcDuration(lrcImported.parsed, finalChart.duration);
+      if (lrcImported) {
+        validateLyricsDuration(lrcImported.parsed, finalChart.duration, lrcImported.format);
+      }
       const factory = storageFactory ?? (() => openSongStorage());
       storage = await factory();
       await storage.createSong({
         chart: finalChart,
         audio: audioFile,
         audioFileName: audioFile.name,
-        ...(lrcImported ? { lrcText: lrcImported.text } : {}),
+        ...(lrcImported
+          ? {
+              lrcText: lrcImported.text,
+              ...(lrcImported.format === 'srt' ? { lyricsLines: lrcImported.parsed.lines } : {}),
+            }
+          : {}),
       });
       navigate(sessionUrlForSong(finalChart.id));
     } catch (caught) {
@@ -213,8 +220,8 @@ export function ImportPage({ decodeAudio, storageFactory }: ImportPageProps = {}
         <p className="eyebrow">Bibliothèque locale</p>
         <h1>Importer une chanson</h1>
         <p className="page-head__lead">
-          Déposez votre audio, vos paroles LRC éventuelles et la partition chart.json. Tout est
-          vérifié avant d’être enregistré dans votre navigateur : aucune donnée ne quitte cet
+          Déposez votre audio, vos paroles LRC ou SRT éventuelles et la partition chart.json. Tout
+          est vérifié avant d’être enregistré dans votre navigateur : aucune donnée ne quitte cet
           appareil.
         </p>
       </header>
@@ -288,12 +295,13 @@ export function ImportPage({ decodeAudio, storageFactory }: ImportPageProps = {}
               />
               <FileDropzone
                 id="import-lrc"
-                label="Paroles LRC (optionnel)"
-                description="Cliquez ou glissez un fichier .lrc synchronisé."
-                accept=".lrc,text/plain"
+                label="Paroles LRC ou SRT (optionnel)"
+                description="Cliquez ou glissez un fichier .lrc synchronisé ou .srt (sous-titres)."
+                accept=".lrc,.srt,text/plain,application/x-subrip,application/srt"
                 file={lrcFile}
                 onFile={(file) => void handleLrc(file)}
                 error={lrcError}
+                hint="Les emojis, symboles décoratifs et balises de style sont retirés automatiquement : seuls le texte et la ponctuation sont conservés."
                 testId="import-lrc-dropzone"
               />
             </div>
@@ -325,9 +333,10 @@ export function ImportPage({ decodeAudio, storageFactory }: ImportPageProps = {}
                 onApply={(payload) => {
                   lrcToken.current += 1;
                   try {
-                    validateLrcDuration(
+                    validateLyricsDuration(
                       payload.parsed,
                       chartImported?.chart.duration ?? audioInfo.duration,
+                      'lrc',
                     );
                   } catch (caught) {
                     setLrcError(
@@ -343,6 +352,7 @@ export function ImportPage({ decodeAudio, storageFactory }: ImportPageProps = {}
                     text: payload.lrcText,
                     fileName: payload.fileName,
                     size: payload.size,
+                    format: 'lrc',
                   });
                   setLrcAssistantOpen(false);
                 }}
@@ -399,7 +409,7 @@ export function ImportPage({ decodeAudio, storageFactory }: ImportPageProps = {}
                   setArtistTouched(true);
                   setArtist(event.target.value);
                 }}
-                hint="Prérempli depuis la partition ou le LRC s’il est renseigné."
+                hint="Prérempli depuis la partition ou les paroles LRC/SRT si elles sont renseignées."
               />
             </div>
 
@@ -414,7 +424,8 @@ export function ImportPage({ decodeAudio, storageFactory }: ImportPageProps = {}
             {lrcImported ? (
               <div className="import-lrc-ok">
                 <p className="panel__hint" data-testid="import-lrc-ok">
-                  LRC valide : {lrcImported.parsed.lines.length} ligne(s) de paroles,{' '}
+                  {lrcImported.format === 'srt' ? 'SRT' : 'LRC'} valide :{' '}
+                  {lrcImported.parsed.lines.length} ligne(s) de paroles,{' '}
                   {formatBytes(lrcImported.size)}.
                 </p>
                 <Button
@@ -427,7 +438,7 @@ export function ImportPage({ decodeAudio, storageFactory }: ImportPageProps = {}
                     setLrcError(null);
                   }}
                 >
-                  Retirer le LRC
+                  Retirer les paroles
                 </Button>
               </div>
             ) : null}
@@ -456,11 +467,11 @@ export function ImportPage({ decodeAudio, storageFactory }: ImportPageProps = {}
                 <dd data-testid="summary-notes">{chartImported.chart.notes.length} note(s)</dd>
               </div>
               <div>
-                <dt>Paroles LRC</dt>
+                <dt>Paroles (LRC ou SRT)</dt>
                 <dd data-testid="summary-lrc">
                   {lrcImported
-                    ? `${lrcImported.parsed.lines.length} ligne(s) — ${formatBytes(lrcImported.size)}`
-                    : 'Aucun LRC'}
+                    ? `${lrcImported.format === 'srt' ? 'SRT' : 'LRC'} — ${lrcImported.parsed.lines.length} ligne(s) — ${formatBytes(lrcImported.size)}`
+                    : 'Aucune parole'}
                 </dd>
               </div>
               <div>
