@@ -205,6 +205,22 @@ respectives (par exemple `@tonejs/midi` en MIT).
   critère non vérifié dans [`docs/publication-v1.md`](docs/publication-v1.md) et
   [`docs/test-matrix-v1.md`](docs/test-matrix-v1.md).
 
+## Extraction automatique de partitions (CLI hors application)
+
+La chaîne CLI locale **`tools/chart`** (Python ≥ 3.11, hors bundle web) produit un stem voix,
+une courbe F0 et un `chart.json` validé à partir d’un enregistrement autorisé. Elle fonctionne
+hors ligne avec des backends déterministes intégrés et des dépendances optionnelles déclarées
+(`demucs`, `torchcrepe`, `librosa`) : voir [`tools/chart/README.md`](tools/chart/README.md).
+
+```bash
+uv run extract --help
+# Lanceur de secours équivalent sans uv :
+python3 tools/chart/extract.py audio.wav --out sortie
+python3 tools/chart/run_tests.py
+```
+
+L’outil n’est jamais importé par l’application ni copié dans `dist/`.
+
 ## Scripts de développement
 
 | Commande                       | Rôle                                                                                       |

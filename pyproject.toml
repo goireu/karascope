@@ -1,0 +1,36 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "karascope-chart"
+version = "0.1.0"
+description = "Chaîne CLI locale d'extraction de mélodie vers chart.json pour Karascope (hors application web)."
+readme = "tools/chart/README.md"
+requires-python = ">=3.11"
+dependencies = []
+
+[project.optional-dependencies]
+# Dépendances optionnelles lourdes, jamais installées par défaut ni dans le bundle web.
+demucs = ["demucs>=4.0", "torch>=2.0", "torchaudio>=2.0"]
+crepe = ["torch>=2.0", "torchcrepe>=0.0.23"]
+pyin = ["librosa>=0.10", "numpy>=1.24"]
+all = [
+  "demucs>=4.0",
+  "torch>=2.0",
+  "torchaudio>=2.0",
+  "torchcrepe>=0.0.23",
+  "librosa>=0.10",
+  "numpy>=1.24",
+]
+
+[project.scripts]
+extract = "karascope_chart.cli:main"
+evaluate-charts = "karascope_chart.evaluate:main"
+
+[tool.setuptools]
+package-dir = { "" = "tools/chart" }
+packages = ["karascope_chart"]
+
+[tool.setuptools.package-data]
+karascope_chart = ["*.json"]

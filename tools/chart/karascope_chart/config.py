@@ -1,0 +1,222 @@
+"""Configuration validée de la CLI d'extraction."""
+
+from __future__ import annotations
+
+import argparse
+import os
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from . import TOOL_NAME, __version__
+from .errors import ConfigError
+
+BACKENDS = ("auto", "crepe", "pyin")
+SEPARATIONS = ("auto", "demucs", "simulated", "provided", "none")
+DEVICES = ("auto", "cpu", "gpu")
+MODELS = ("htdemucs",)
+
+DEFAULT_CACHE_DIR = Path(
+    os.environ.get("XDG_CACHE_HOME", str(Path.home() / ".cache"))
+) / "karascope-chart"
+
+
+@dataclass
+class ExtractionConfig:
+    audio: Path
+    out: Path
+    lyrics: Path | None = None
+    title: str | None = None
+    artist: str | None = None
+    credits: str | None = None
+    song_id: str | None = None
+    backend: str = "auto"
+    separation: str = "auto"
+    model: str = "htdemucs"
+    device: str = "auto"
+    stem: Path | None = None
+    cache_dir: Path = field(default_factory=lambda: DEFAULT_CACHE_DIR)
+    use_cache: bool = True
+    purge_cache: bool = False
+    fmin: float = 65.0
+    fmax: float = 1200.0
+    hop_ms: float = 10.0
+    min_voicing: float = 0.5
+    min_duration_ms: float = 80.0
+    median_filter_ms: float = 50.0
+    include_pitch_curve: bool = False
+    dry_run: bool = False
+    log_file: Path | None = None
+    verbose: bool = False
+    segment_seconds: float = 10.0
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="extract",
+        description=(
+            "Extrait une mélodie mono-hauteur vers chart.json et f0.csv, localement, "
+            "sans compte ni service externe. L'outil vit dans tools/chart et n'est jamais "
+            "embarqué dans l'application web Karascope."
+        ),
+        epilog=(
+            "Exemples :\n"
+            "  uv run extract audio.wav --out sortie\n"
+            "  python3 tools/chart/extract.py audio.wav --out sortie --lyrics paroles.lrc\n"
+            "  python3 tools/chart/extract.py voix.wav --out sortie --backend pyin --device cpu\n"
+            "  python3 tools/chart/extract.py audio.wav --out sortie --separation provided --stem voix.wav\n"
+            "\nCodes de sortie : 0 succès, 1 erreur de traitement/entrée, 2 option invalide."
+        ),
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        add_help=True,
+    )
+    parser.add_argument("audio", type=Path, help="fichier audio d'entrée (WAV PCM en mode hors-ligne)")
+    parser.add_argument("--out", required=True, type=Path, help="dossier de sortie (créé si besoin)")
+    parser.add_argument("--lyrics", type=Path, default=None, help="fichier LRC optionnel (lignes horodatées)")
+    parser.add_argument("--title", default=None, help="titre de la partition (défaut : nom du fichier)")
+    parser.add_argument("--artist", default=None, help="artiste de la partition")
+    parser.add_argument("--credits", default=None, help="crédits/droits inscrits dans la partition")
+    parser.add_argument("--id", dest="song_id", default=None, help="identifiant de partition (défaut : dérivé du nom)")
+    parser.add_argument("--backend", choices=BACKENDS, default="auto", help="backend F0 (auto, crepe ou pyin)")
+    parser.add_argument(
+        "--separation",
+        choices=SEPARATIONS,
+        default="auto",
+        help="séparation de la voix (auto, demucs, simulated, provided ou none)",
+    )
+    parser.add_argument("--model", choices=MODELS, default="htdemucs", help="modèle Demucs (htdemucs uniquement)")
+    parser.add_argument("--device", choices=DEVICES, default="auto", help="matériel de calcul (auto, cpu ou gpu)")
+    parser.add_argument("--stem", type=Path, default=None, help="stem voix déjà séparé (implique --separation provided)")
+    parser.add_argument(
+        "--cache-dir",
+        type=Path,
+        default=DEFAULT_CACHE_DIR,
+        help=f"dossier du cache des stems (défaut : {DEFAULT_CACHE_DIR})",
+    )
+    parser.add_argument("--no-cache", action="store_true", help="désactive la lecture et l'écriture du cache")
+    parser.add_argument("--purge-cache", action="store_true", help="purge le cache des stems avant de traiter")
+    parser.add_argument("--fmin", type=float, default=65.0, help="fréquence minimale F0 en Hz (défaut : 65)")
+    parser.add_argument("--fmax", type=float, default=1200.0, help="fréquence maximale F0 en Hz (défaut : 1200)")
+    parser.add_argument("--hop-ms", type=float, default=10.0, help="pas d'analyse F0 en ms (défaut : 10)")
+    parser.add_argument("--min-voicing", type=float, default=0.5, help="seuil de confiance de voisement [0, 1] (défaut : 0.5)")
+    parser.add_argument("--min-duration-ms", type=float, default=80.0, help="durée minimale d'une note en ms (défaut : 80)")
+    parser.add_argument(
+        "--median-filter-ms",
+        type=float,
+        default=50.0,
+        help="fenêtre du filtre médian anti-vibrato en ms (défaut : 50)",
+    )
+    parser.add_argument(
+        "--include-pitch-curve",
+        action="store_true",
+        help="inclure la courbe F0 brute dans chart.json (pitchCurve)",
+    )
+    parser.add_argument("--segment-seconds", type=float, default=10.0, help="taille des segments de séparation en s (défaut : 10)")
+    parser.add_argument("--dry-run", action="store_true", help="valider et écrire seulement le manifeste des étapes prévues")
+    parser.add_argument("--log-file", type=Path, default=None, help="journal détaillé supplémentaire dans un fichier")
+    parser.add_argument("-v", "--verbose", action="store_true", help="journalisation détaillée")
+    parser.add_argument("--version", action="version", version=f"%(prog)s {__version__} ({TOOL_NAME})")
+    return parser
+
+
+def parse_args(argv: list[str] | None = None) -> ExtractionConfig:
+    parser = build_parser()
+    namespace = parser.parse_args(argv)
+    separation = namespace.separation
+    stem = namespace.stem
+    if stem is not None and separation == "auto":
+        separation = "provided"
+    return ExtractionConfig(
+        audio=namespace.audio,
+        out=namespace.out,
+        lyrics=namespace.lyrics,
+        title=namespace.title,
+        artist=namespace.artist,
+        credits=namespace.credits,
+        song_id=namespace.song_id,
+        backend=namespace.backend,
+        separation=separation,
+        model=namespace.model,
+        device=namespace.device,
+        stem=stem,
+        cache_dir=namespace.cache_dir,
+        use_cache=not namespace.no_cache,
+        purge_cache=namespace.purge_cache,
+        fmin=namespace.fmin,
+        fmax=namespace.fmax,
+        hop_ms=namespace.hop_ms,
+        min_voicing=namespace.min_voicing,
+        min_duration_ms=namespace.min_duration_ms,
+        median_filter_ms=namespace.median_filter_ms,
+        include_pitch_curve=namespace.include_pitch_curve,
+        dry_run=namespace.dry_run,
+        log_file=namespace.log_file,
+        verbose=namespace.verbose,
+        segment_seconds=namespace.segment_seconds,
+    )
+
+
+def validate_config(config: ExtractionConfig) -> None:
+    """Valide toutes les options et chemins avant tout traitement ou création de dossier."""
+
+    if config.backend not in BACKENDS:
+        raise ConfigError(f"Backend F0 inconnu : {config.backend!r} (attendu : {', '.join(BACKENDS)}).")
+    if config.separation not in SEPARATIONS:
+        raise ConfigError(
+            f"Mode de séparation inconnu : {config.separation!r} (attendu : {', '.join(SEPARATIONS)})."
+        )
+    if config.device not in DEVICES:
+        raise ConfigError(f"Périphérique inconnu : {config.device!r} (attendu : {', '.join(DEVICES)}).")
+    if config.model not in MODELS:
+        raise ConfigError(f"Modèle non pris en charge : {config.model!r} (seul htdemucs est accepté).")
+    if not config.audio.exists():
+        raise ConfigError(f"Fichier audio introuvable : {config.audio}")
+    if not config.audio.is_file():
+        raise ConfigError(f"Le chemin audio n'est pas un fichier : {config.audio}")
+    if config.lyrics is not None and not config.lyrics.is_file():
+        raise ConfigError(f"Fichier de paroles LRC introuvable : {config.lyrics}")
+    if config.separation == "provided":
+        if config.stem is None:
+            raise ConfigError("--separation provided exige --stem <fichier.wav>.")
+        if not config.stem.is_file():
+            raise ConfigError(f"Stem voix introuvable : {config.stem}")
+    elif config.stem is not None and config.separation != "provided":
+        raise ConfigError("--stem n'est accepté qu'avec --separation provided.")
+    if config.out.exists() and not config.out.is_dir():
+        raise ConfigError(f"Le dossier de sortie est invalide (ce n'est pas un dossier) : {config.out}")
+    if config.cache_dir.exists() and not config.cache_dir.is_dir():
+        raise ConfigError(f"Le dossier de cache est invalide (ce n'est pas un dossier) : {config.cache_dir}")
+    if not (config.fmin > 0 and config.fmax > config.fmin):
+        raise ConfigError(
+            f"Bornes F0 invalides : fmin={config.fmin} Hz et fmax={config.fmax} Hz ; il faut 0 < fmin < fmax."
+        )
+    if config.fmax > 8000:
+        raise ConfigError(f"Borne fmax trop élevée ({config.fmax} Hz) : 8000 Hz maximum.")
+    if not (2.0 <= config.hop_ms <= 100.0):
+        raise ConfigError(f"Pas d'analyse invalide ({config.hop_ms} ms) : attendu entre 2 et 100 ms.")
+    if not (0.0 <= config.min_voicing <= 1.0):
+        raise ConfigError(f"Seuil de voisement invalide ({config.min_voicing}) : attendu entre 0 et 1.")
+    if not (10.0 <= config.min_duration_ms <= 2000.0):
+        raise ConfigError(
+            f"Durée minimale de note invalide ({config.min_duration_ms} ms) : attendu entre 10 et 2000 ms."
+        )
+    if not (0.0 <= config.median_filter_ms <= 1000.0):
+        raise ConfigError(
+            f"Fenêtre de filtre médian invalide ({config.median_filter_ms} ms) : attendu entre 0 et 1000 ms."
+        )
+    if not (1.0 <= config.segment_seconds <= 120.0):
+        raise ConfigError(
+            f"Taille de segment invalide ({config.segment_seconds} s) : attendu entre 1 et 120 s."
+        )
+    if config.song_id is not None and len(config.song_id.strip()) == 0:
+        raise ConfigError("--id ne doit pas être vide.")
+    if config.title is not None and len(config.title.strip()) == 0:
+        raise ConfigError("--title ne doit pas être vide.")
+
+
+def ensure_output_dir(config: ExtractionConfig) -> None:
+    try:
+        config.out.mkdir(parents=True, exist_ok=True)
+    except OSError as exc:
+        raise ConfigError(f"Impossible de créer le dossier de sortie {config.out} : {exc}") from exc
+    if not config.out.is_dir():
+        raise ConfigError(f"Le dossier de sortie est invalide : {config.out}")

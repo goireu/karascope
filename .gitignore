@@ -15,3 +15,12 @@ Thumbs.db
 # Rapports d'outils
 playwright-report/
 test-results/
+
+# Outil d'extraction Python (tools/chart)
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+*.egg-info/
+tools/chart/out/
+tools/chart/.cache/

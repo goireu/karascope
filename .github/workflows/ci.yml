@@ -49,3 +49,21 @@ jobs:
 
       - name: Exécuter les tests E2E (micro factice)
         run: npm run test:e2e
+
+  extraction:
+    name: Tests CLI d'extraction (Python)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Récupérer le dépôt
+        uses: actions/checkout@v4
+
+      - name: Installer Python 3.13
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+
+      - name: Vérifier la structure du pyproject
+        run: python3 -c "import tomllib; tomllib.load(open('pyproject.toml','rb'))"
+
+      - name: Exécuter les tests Python/CLI sans GPU ni réseau
+        run: python3 tools/chart/run_tests.py
