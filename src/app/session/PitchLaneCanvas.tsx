@@ -22,6 +22,9 @@ export interface PitchLaneCanvasProps {
   windowSeconds?: number;
   /** Plafond de DPR effectif (2 desktop, 1,5 mobile en vue compacte). */
   maxDpr?: number;
+  loopA?: number | null;
+  loopB?: number | null;
+  loopActive?: boolean;
 }
 
 function requestFrame(callback: FrameRequestCallback): number {
@@ -55,6 +58,9 @@ export const PitchLaneCanvas = memo(function PitchLaneCanvas({
   ariaLabel = 'Couloir de hauteur',
   windowSeconds = LANE_WINDOW_SECONDS,
   maxDpr = MAX_LANE_DPR,
+  loopA = null,
+  loopB = null,
+  loopActive = false,
 }: PitchLaneCanvasProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -148,6 +154,9 @@ export const PitchLaneCanvas = memo(function PitchLaneCanvas({
         highContrast,
         activeIndex: lane.activeIndex,
         nextIndex: lane.nextIndex,
+        loopA,
+        loopB,
+        loopActive,
       });
       renderCount += 1;
       canvas.dataset.voicePoints = String(lane.voicePointCount);
@@ -160,6 +169,9 @@ export const PitchLaneCanvas = memo(function PitchLaneCanvas({
       canvas.dataset.renderCount = String(renderCount);
       canvas.dataset.laneState = controller.getSnapshot().status;
       canvas.dataset.laneWindow = String(viewport.windowSeconds);
+      canvas.dataset.loopA = loopA === null ? '' : String(loopA);
+      canvas.dataset.loopB = loopB === null ? '' : String(loopB);
+      canvas.dataset.loopActive = loopActive ? 'true' : 'false';
     };
 
     const loop = (timestamp?: number): void => {
@@ -189,6 +201,9 @@ export const PitchLaneCanvas = memo(function PitchLaneCanvas({
     highContrast,
     windowSeconds,
     maxDpr,
+    loopA,
+    loopB,
+    loopActive,
   ]);
 
   return (

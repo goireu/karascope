@@ -107,6 +107,10 @@ export interface LaneRenderData {
   highContrast?: boolean;
   activeIndex?: number;
   nextIndex?: number;
+  /** Marqueurs de boucle A-B (#63), dessinés avec des formes et lettres distinctes. */
+  loopA?: number | null;
+  loopB?: number | null;
+  loopActive?: boolean;
 }
 
 export const LANE_EMPTY_MESSAGE = 'Aucune note cible dans cette chanson.';
@@ -475,6 +479,50 @@ export function drawPlayhead(ctx: CanvasRenderingContext2D, viewport: LaneViewpo
   ctx.restore();
 }
 
+/** Dessine les marqueurs A et B avec lettres, formes et styles de trait distincts. */
+export function drawLoopMarkers(
+  ctx: CanvasRenderingContext2D,
+  viewport: LaneViewport,
+  loopA?: number | null,
+  loopB?: number | null,
+  active = false,
+): void {
+  const entries: Array<{ label: 'A' | 'B'; time: number | null | undefined }> = [
+    { label: 'A', time: loopA },
+    { label: 'B', time: loopB },
+  ];
+  ctx.save();
+  ctx.lineWidth = active ? 2 : 1.5;
+  ctx.strokeStyle = '#f3f6ff';
+  ctx.fillStyle = '#f3f6ff';
+  ctx.font = '700 11px monospace';
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'top';
+  for (const entry of entries) {
+    if (typeof entry.time !== 'number' || !Number.isFinite(entry.time)) continue;
+    const x = timeToX(entry.time, viewport);
+    if (!Number.isFinite(x) || x < 0 || x > viewport.width) continue;
+    ctx.setLineDash(entry.label === 'A' ? [] : [5, 4]);
+    ctx.beginPath();
+    ctx.moveTo(x, 0);
+    ctx.lineTo(x, viewport.height);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    if (entry.label === 'A') {
+      ctx.beginPath();
+      ctx.moveTo(x - 5, 10);
+      ctx.lineTo(x + 5, 10);
+      ctx.lineTo(x, 2);
+      ctx.closePath();
+      ctx.fill();
+    } else {
+      ctx.fillRect(x - 4, 2, 8, 8);
+    }
+    ctx.fillText(entry.label, Math.min(viewport.width - 12, x + 7), 3);
+  }
+  ctx.restore();
+}
+
 export interface LaneRenderStats {
   activeIndex: number;
   nextIndex: number;
@@ -548,6 +596,7 @@ export function renderPitchLane(
     if (!duplicate) voicePointsDrawn += 1;
   }
   const drawnSegments = drawVoiceTrace(ctx, data);
+  drawLoopMarkers(ctx, viewport, data.loopA, data.loopB, Boolean(data.loopActive));
   drawPlayhead(ctx, viewport);
   return {
     activeIndex: activation.activeIndex,

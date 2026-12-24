@@ -1,0 +1,150 @@
+{
+  "schemaVersion": 1,
+  "date": "2026-12-24",
+  "method": "WSOLA (fenêtre de Hann, recouvrement 50 %, recherche de corrélation) + rééchantillonnage linéaire hors ligne",
+  "tempoPreserved": true,
+  "addedPlaybackLatencyMs": 0,
+  "compensation": "Calcul hors ligne avant activation ; lors d’un changement pendant la lecture, l’ancienne source est arrêtée avant de démarrer la nouvelle à la position courante (0 ms de latence ajoutée).",
+  "acceptedCriteria": {
+    "maxDurationDriftSeconds": 1e-9,
+    "maxPitchErrorCents": 25,
+    "maxAddedPlaybackLatencyMs": 0
+  },
+  "demoBefore": {
+    "source": "public/demo/au-clair-de-la-lune.wav",
+    "sampleRate": 48000,
+    "channels": 1,
+    "durationSeconds": 45,
+    "rms": 0.117858,
+    "peak": 0.334564
+  },
+  "cases": [
+    {
+      "source": "public/demo/au-clair-de-la-lune.wav",
+      "semitones": 2,
+      "before": {
+        "durationSeconds": 45,
+        "sampleRate": 48000,
+        "channels": 1,
+        "rms": 0.117858,
+        "peak": 0.334564
+      },
+      "after": {
+        "durationSeconds": 45,
+        "sampleRate": 48000,
+        "channels": 1,
+        "rms": 0.111229,
+        "peak": 0.334454
+      },
+      "processingMs": 92.36,
+      "addedLatencyMs": 0,
+      "accepted": true
+    },
+    {
+      "source": "public/demo/au-clair-de-la-lune.wav",
+      "semitones": -3,
+      "before": {
+        "durationSeconds": 45,
+        "sampleRate": 48000,
+        "channels": 1,
+        "rms": 0.117858,
+        "peak": 0.334564
+      },
+      "after": {
+        "durationSeconds": 45,
+        "sampleRate": 48000,
+        "channels": 1,
+        "rms": 0.12068,
+        "peak": 0.334303
+      },
+      "processingMs": 52.04,
+      "addedLatencyMs": 0,
+      "accepted": true
+    },
+    {
+      "source": "public/demo/au-clair-de-la-lune.wav",
+      "semitones": 6,
+      "before": {
+        "durationSeconds": 45,
+        "sampleRate": 48000,
+        "channels": 1,
+        "rms": 0.117858,
+        "peak": 0.334564
+      },
+      "after": {
+        "durationSeconds": 45,
+        "sampleRate": 48000,
+        "channels": 1,
+        "rms": 0.116822,
+        "peak": 0.327595
+      },
+      "processingMs": 79.65,
+      "addedLatencyMs": 0,
+      "accepted": true
+    },
+    {
+      "source": "public/demo/au-clair-de-la-lune.wav",
+      "semitones": -6,
+      "before": {
+        "durationSeconds": 45,
+        "sampleRate": 48000,
+        "channels": 1,
+        "rms": 0.117858,
+        "peak": 0.334564
+      },
+      "after": {
+        "durationSeconds": 45,
+        "sampleRate": 48000,
+        "channels": 1,
+        "rms": 0.113281,
+        "peak": 0.332874
+      },
+      "processingMs": 52.91,
+      "addedLatencyMs": 0,
+      "accepted": true
+    }
+  ],
+  "toneReference": [
+    {
+      "semitones": 2,
+      "inputHz": 440,
+      "expectedHz": 493.883,
+      "measuredHz": 494.845,
+      "centsError": 3.37,
+      "durationSeconds": 0.45,
+      "processingMs": 0.56,
+      "accepted": true
+    },
+    {
+      "semitones": -3,
+      "inputHz": 440,
+      "expectedHz": 369.994,
+      "measuredHz": 369.231,
+      "centsError": 3.58,
+      "durationSeconds": 0.45,
+      "processingMs": 0.55,
+      "accepted": true
+    },
+    {
+      "semitones": 6,
+      "inputHz": 440,
+      "expectedHz": 622.254,
+      "measuredHz": 623.377,
+      "centsError": 3.12,
+      "durationSeconds": 0.45,
+      "processingMs": 0.71,
+      "accepted": true
+    },
+    {
+      "semitones": -6,
+      "inputHz": 440,
+      "expectedHz": 311.127,
+      "measuredHz": 311.688,
+      "centsError": 3.12,
+      "durationSeconds": 0.45,
+      "processingMs": 0.47,
+      "accepted": true
+    }
+  ],
+  "allAccepted": true
+}

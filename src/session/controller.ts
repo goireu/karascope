@@ -19,7 +19,14 @@ import {
 } from '../audio/micCapture';
 import { RobustPitchTracker, type RobustPitchOutput } from '../audio/robustPitch';
 import { AudioTransport, TransportError } from '../audio/transport';
-import type { TransportSnapshot } from '../audio/transport';
+import type { TransportSnapshot, TransportTransposeInfo } from '../audio/transport';
+import { clampTransposeSemitones } from '../audio/pitchShift';
+import {
+  LocalPerformanceRecorder,
+  isRecordingSupported,
+  revokeRecordingUrl,
+  type RecordingResultInfo,
+} from '../audio/recording';
 import {
   DEFAULT_PREFERENCES,
   loadPreferences,
@@ -40,7 +47,18 @@ import { getLyricsView, sortLyricsLines, type LyricsView } from './lyrics';
 import { computePitchRange, type PitchRange } from './laneGeometry';
 import { applyOctaveShift, OctaveShiftTracker } from './octave';
 import { JustesseEvaluator, type JustesseReading, type JustesseState } from './justesse';
+import { ScoringEngine, type ScoreDisplay, type SongScoreSummary } from './scoring';
 import { findActiveNote } from './pitchLaneRenderer';
+import { shiftPitchCurve, shiftTargetNotes } from './transpose';
+import {
+  AB_LOOP_FADE_MS,
+  clearAbLoop,
+  defineLoopPointA,
+  defineLoopPointB,
+  isAbLoopActive,
+  shouldTriggerAbLoop,
+  type AbLoopPoints,
+} from './abLoop';
 import { VoiceTraceBuffer, type VoiceTracePoint } from './voiceTrace';
 import { createScreenWakeLock, type SessionWakeLock } from './wakeLock';
 import {
@@ -51,6 +69,7 @@ import {
 } from './songLoader';
 
 export type SessionErrorKind = 'load' | 'decode' | 'micro' | 'transport';
+export type RecordingStatus = 'idle' | 'recording' | 'processing' | 'ready';
 
 export interface SessionErrorInfo {
   kind: SessionErrorKind;
@@ -61,16 +80,22 @@ export interface SessionErrorInfo {
 
 export interface SessionTransportLike {
   load(data: ArrayBuffer): Promise<void>;
-  play(offset?: number): Promise<void>;
+  play(offset?: number, options?: { fadeMs?: number }): Promise<void>;
   preload?(data: ArrayBuffer): Promise<void>;
   pause(): void;
-  seek(seconds: number): void;
+  seek(seconds: number, options?: { fadeMs?: number }): void;
   stop(): void;
   dispose(): void | Promise<void>;
   setVolume?(volume: number): void;
   getVolume?(): number;
   /** Débloque le contexte audio sur geste utilisateur (Safari). */
   unlock?(): Promise<boolean> | boolean;
+  /** Transpose l'audio de ±6 demi-tons sans changer le tempo (#61). */
+  setTranspose?(
+    semitones: number,
+  ): Promise<TransportTransposeInfo | void> | TransportTransposeInfo | void;
+  isTransposeSupported?(): boolean;
+  getTransposeInfo?(): TransportTransposeInfo;
   getState(): string;
   getPosition(): number;
   getDuration(): number;
@@ -120,6 +145,32 @@ export interface SessionSnapshot {
   voicePoints: number;
   /** Vrai quand le verrou d'écran veille est actif pendant la session. */
   wakeLockActive: boolean;
+  /** Score et combo live (mis à jour sans provoquer de re-render React). */
+  score: ScoreDisplay;
+  /** Résumé complet disponible à la fin de la chanson, sinon null. */
+  summary: SongScoreSummary | null;
+  /** Transposition courante de l'audio et des notes cibles, en demi-tons (−6 à +6). */
+  transposeSemitones: number;
+  transposePending: boolean;
+  transposeSupported: boolean;
+  transposeError: string | null;
+  transposeStatusMessage: string;
+  /** Durée mesurée du calcul hors ligne, en millisecondes. */
+  transposeProcessingMs: number;
+  /** Latence de lecture ajoutée (0 ms : calcul hors ligne, changement à position constante). */
+  transposeLatencyMs: number;
+  /** Points A et B de la boucle en secondes, conservés pendant la session (#63). */
+  loopA: number | null;
+  loopB: number | null;
+  loopActive: boolean;
+  loopError: string | null;
+  /** Compte à rebours court avant retour à A, sinon null. */
+  loopCountdown: number | null;
+  /** Enregistrement local de la performance (#64). */
+  recordingSupported: boolean;
+  recordingStatus: RecordingStatus;
+  recordingError: string | null;
+  recordingResult: RecordingResultInfo | null;
 }
 
 export interface SessionLaneData {
@@ -130,6 +181,9 @@ export interface SessionLaneData {
   voiceSample: VoiceTracePoint | null;
   voicePointCount: number;
   effectiveOctaveShift: -12 | 0 | 12;
+  loopA: number | null;
+  loopB: number | null;
+  loopActive: boolean;
 }
 
 export interface SessionControllerDependencies {
@@ -161,6 +215,8 @@ export interface SessionControllerDependencies {
   now?: () => number;
   countdownStepMs?: number;
   tickIntervalMs?: number;
+  /** Durée d'un palier du compte à rebours de boucle A-B (défaut 500 ms). */
+  loopCountdownStepMs?: number;
   loadDependencies?: SessionLoadDependencies;
   visibility?: 'auto' | 'manual';
   wakeLock?: SessionWakeLock;
@@ -286,9 +342,12 @@ export class SessionController {
   private readonly now: () => number;
   private readonly countdownStepMs: number;
   private readonly tickIntervalMs: number;
+  private readonly loopCountdownStepMs: number;
 
   private readonly octaveTracker: OctaveShiftTracker;
   private readonly justesse: JustesseEvaluator;
+  private scoring: ScoringEngine;
+  private summary: SongScoreSummary | null = null;
   private readonly voiceTrace = new VoiceTraceBuffer({ trailSeconds: 2.5 });
   private readonly coarseListeners = new Set<() => void>();
   private readonly liveListeners = new Set<() => void>();
@@ -301,9 +360,18 @@ export class SessionController {
   private state: SessionState = INITIAL_SESSION_STATE;
   private song: LoadedSessionSong | null = null;
   private notes: TargetNote[] = [];
+  private originalNotes: TargetNote[] = [];
   private sortedNotes: TargetNote[] = [];
   private lyrics: LyricsLine[] = [];
   private pitchCurve: PitchPoint[] = [];
+  private originalPitchCurve: PitchPoint[] = [];
+  private transposeSemitones = 0;
+  private transposePending = false;
+  private transposeSupported = true;
+  private transposeError: string | null = null;
+  private transposeProcessingMs = 0;
+  private transposeLatencyMs = 0;
+  private transposeRequest = 0;
   private range: PitchRange = { minMidi: 60, maxMidi: 72 };
   private error: SessionErrorInfo | null = null;
   private microphoneError: SessionErrorInfo | null = null;
@@ -330,6 +398,16 @@ export class SessionController {
   private resumeAfterVisibility = false;
   private resumeCountdownAfterVisibility = false;
   private resumeAfterMicrophoneRetry = false;
+  private loopPoints: AbLoopPoints = { a: null, b: null };
+  private loopError: string | null = null;
+  private loopCountdown: number | null = null;
+  private loopCountdownTimer: ReturnType<typeof setTimeout> | null = null;
+  private recordingSupported = isRecordingSupported();
+  private recordingStatus: RecordingStatus = 'idle';
+  private recordingError: string | null = null;
+  private recordingResult: RecordingResultInfo | null = null;
+  private recordingRecorder: LocalPerformanceRecorder | null = null;
+  private recordingOperation = 0;
   private disposed = false;
   private loadToken = 0;
   private operationToken = 0;
@@ -364,6 +442,10 @@ export class SessionController {
       finite(dependencies.tickIntervalMs) && dependencies.tickIntervalMs > 0
         ? dependencies.tickIntervalMs
         : 50;
+    this.loopCountdownStepMs =
+      finite(dependencies.loopCountdownStepMs) && dependencies.loopCountdownStepMs > 0
+        ? dependencies.loopCountdownStepMs
+        : 500;
 
     const initialPreferences = this.readPreferencesSafely();
     this.musicVolume = initialPreferences.musicVolume;
@@ -389,6 +471,11 @@ export class SessionController {
       rawState: 'attente',
       toleranceCents: this.justesse.getToleranceCents(),
     };
+    this.scoring = new ScoringEngine({
+      notes: [],
+      lyrics: [],
+      toleranceCents: this.justesse.getToleranceCents(),
+    });
 
     this.unsubscribeTransport = this.transport.subscribe((event) => {
       if (event.type === 'ended') {
@@ -453,6 +540,7 @@ export class SessionController {
     }
     try {
       this.justesse.setToleranceCents(next.toleranceCents);
+      this.scoring.setToleranceCents(next.toleranceCents);
       this.justesseReading = {
         ...this.justesseReading,
         toleranceCents: this.justesse.getToleranceCents(),
@@ -559,6 +647,23 @@ export class SessionController {
       snapshot.noVoiceHint,
       snapshot.emptyPartition,
       snapshot.wakeLockActive,
+      snapshot.transposeSemitones,
+      snapshot.transposePending,
+      snapshot.transposeSupported,
+      snapshot.transposeError ?? '',
+      snapshot.transposeProcessingMs,
+      snapshot.transposeLatencyMs,
+      snapshot.loopA,
+      snapshot.loopB,
+      snapshot.loopActive,
+      snapshot.loopError ?? '',
+      snapshot.loopCountdown,
+      snapshot.recordingSupported,
+      snapshot.recordingStatus,
+      snapshot.recordingError ?? '',
+      snapshot.recordingResult?.url ?? '',
+      snapshot.recordingResult?.fileName ?? '',
+      snapshot.recordingResult?.size ?? 0,
     ]);
   }
 
@@ -633,6 +738,24 @@ export class SessionController {
       emptyPartition: this.notes.length === 0,
       voicePoints: this.voiceTrace.validCount,
       wakeLockActive: this.wakeLockActive,
+      score: this.scoring.getDisplay(),
+      summary: this.state.status === 'ended' ? this.summary : null,
+      transposeSemitones: this.transposeSemitones,
+      transposePending: this.transposePending,
+      transposeSupported: this.transposeSupported,
+      transposeError: this.transposeError,
+      transposeStatusMessage: this.buildTransposeStatusMessage(),
+      transposeProcessingMs: this.transposeProcessingMs,
+      transposeLatencyMs: this.transposeLatencyMs,
+      loopA: this.loopPoints.a,
+      loopB: this.loopPoints.b,
+      loopActive: isAbLoopActive(this.loopPoints),
+      loopError: this.loopError,
+      loopCountdown: this.loopCountdown,
+      recordingSupported: this.recordingSupported,
+      recordingStatus: this.recordingStatus,
+      recordingError: this.recordingError,
+      recordingResult: this.recordingResult,
     };
   }
 
@@ -661,9 +784,21 @@ export class SessionController {
     this.microphoneError = null;
     this.song = null;
     this.notes = [];
+    this.originalNotes = [];
     this.sortedNotes = [];
     this.lyrics = [];
     this.pitchCurve = [];
+    this.originalPitchCurve = [];
+    this.transposeRequest += 1;
+    this.transposeSemitones = 0;
+    this.transposePending = false;
+    this.transposeError = null;
+    this.transposeProcessingMs = 0;
+    this.transposeLatencyMs = 0;
+    this.transposeSupported = typeof this.transport.setTranspose === 'function';
+    this.recordingSupported = isRecordingSupported();
+    this.resetRecordingState();
+    this.resetAbLoopState();
     this.justesseReading = DEFAULT_JUSTESSE;
     this.state = reduceSessionState(this.state, { type: 'load-start' });
     this.refresh(true);
@@ -677,11 +812,18 @@ export class SessionController {
       if (token !== this.loadToken) return;
 
       this.song = loaded;
-      this.notes = loaded.chart.notes;
-      this.sortedNotes = [...loaded.chart.notes].sort((a, b) => a.start - b.start);
+      this.originalNotes = [...loaded.chart.notes];
+      this.originalPitchCurve = [...(loaded.chart.pitchCurve ?? [])];
+      this.applyTransposeView();
       this.lyrics = sortLyricsLines(loaded.lyrics);
-      this.pitchCurve = [...(loaded.chart.pitchCurve ?? [])];
-      this.range = computePitchRange(this.sortedNotes);
+      this.transposeSupported =
+        typeof this.transport.setTranspose === 'function' &&
+        (this.transport.isTransposeSupported?.() ?? true);
+      this.transposeError = this.transposeSupported
+        ? null
+        : typeof this.transport.setTranspose === 'function'
+          ? 'La transposition audio n’est pas prise en charge pour cette chanson. La session reste jouable à la tonalité d’origine.'
+          : 'La transposition audio n’est pas prise en charge par ce navigateur. La session reste jouable à la tonalité d’origine.';
       this.resetTracking();
       this.applyPreferences(this.readPreferencesSafely());
       this.state = reduceSessionState(this.state, { type: 'load-success' });
@@ -705,6 +847,112 @@ export class SessionController {
     await this.initialize();
   }
 
+  private applyTransposeView(): void {
+    this.notes = shiftTargetNotes(this.originalNotes, this.transposeSemitones);
+    this.sortedNotes = [...this.notes].sort((a, b) => a.start - b.start);
+    this.pitchCurve = shiftPitchCurve(this.originalPitchCurve, this.transposeSemitones);
+    this.range = computePitchRange(this.sortedNotes);
+  }
+
+  private buildTransposeStatusMessage(): string {
+    if (!this.transposeSupported) {
+      return (
+        this.transposeError ??
+        'Transposition audio indisponible dans ce navigateur. La session reste jouable.'
+      );
+    }
+    if (this.transposePending) {
+      return `Transposition vers ${this.transposeSemitones >= 0 ? '+' : ''}${this.transposeSemitones} demi-tons en cours de calcul local…`;
+    }
+    if (this.transposeError) return this.transposeError;
+    if (this.transposeSemitones === 0) {
+      return this.transposeProcessingMs > 0
+        ? `Tonalité d’origine (0 demi-ton). Dernier calcul local : ${Math.round(this.transposeProcessingMs)} ms, latence de lecture ajoutée : 0 ms.`
+        : 'Tonalité d’origine : tempo et durée inchangés.';
+    }
+    const label = `${this.transposeSemitones > 0 ? '+' : ''}${this.transposeSemitones} demi-ton${Math.abs(this.transposeSemitones) > 1 ? 's' : ''}`;
+    return `Transposition ${label} : tempo et durée inchangés. Calcul hors ligne ${Math.round(this.transposeProcessingMs)} ms, latence de lecture ajoutée 0 ms (compensée par changement de tampon à position constante).`;
+  }
+
+  /** Transpose l'audio et les notes/F0 affichés sans modifier le chart d'origine (#61). */
+  async setTransposeSemitones(value: number): Promise<void> {
+    if (this.disposed) return;
+    if (!finite(value)) return;
+    const shift = clampTransposeSemitones(value);
+    if (
+      this.state.status === 'loading' ||
+      this.state.status === 'error' ||
+      this.state.status === 'ended'
+    ) {
+      return;
+    }
+    if (
+      typeof this.transport.setTranspose !== 'function' ||
+      !this.transposeSupported ||
+      this.transposePending
+    ) {
+      return;
+    }
+    if (shift === this.transposeSemitones) return;
+    const token = ++this.transposeRequest;
+    const previous = this.transposeSemitones;
+    this.transposePending = true;
+    this.transposeError = null;
+    this.refresh(true);
+    try {
+      const info = await this.transport.setTranspose(shift);
+      if (this.disposed || token !== this.transposeRequest) return;
+      this.transposeSemitones = shift;
+      this.transposePending = false;
+      this.transposeError = null;
+      this.transposeSupported = info && typeof info === 'object' ? info.supported : true;
+      this.transposeProcessingMs =
+        info && typeof info === 'object' && finite(info.processingMs) ? info.processingMs : 0;
+      this.transposeLatencyMs =
+        info && typeof info === 'object' && finite(info.addedLatencyMs) ? info.addedLatencyMs : 0;
+      this.applyTransposeView();
+      this.resetScoring();
+      this.justesse.reset();
+      this.octaveTracker.reset();
+      this.justesseReading = {
+        ...DEFAULT_JUSTESSE,
+        state: 'attente',
+        rawState: 'attente',
+        toleranceCents: this.justesse.getToleranceCents(),
+      };
+      const activation = findActiveNote(this.sortedNotes, this.readPosition());
+      this.scoring.notifySeek(this.readPosition(), activation.activeIndex);
+      this.refresh(true);
+    } catch (error) {
+      if (this.disposed || token !== this.transposeRequest) return;
+      this.transposePending = false;
+      this.transposeSemitones = previous;
+      this.transposeSupported = false;
+      const detail = messageFromError(
+        error,
+        'La transposition audio a échoué. La session reste jouable à la tonalité d’origine.',
+      );
+      this.transposeError = /transposition/i.test(detail)
+        ? `${detail} La transposition est désactivée ; la session reste jouable.`
+        : `Transposition désactivée : ${detail} La session reste jouable.`;
+      this.applyTransposeView();
+      this.refresh(true);
+    }
+  }
+
+  private createScoringEngine(): ScoringEngine {
+    return new ScoringEngine({
+      notes: this.sortedNotes,
+      lyrics: this.lyrics,
+      toleranceCents: this.justesse.getToleranceCents(),
+    });
+  }
+
+  private resetScoring(): void {
+    this.scoring = this.createScoringEngine();
+    this.summary = null;
+  }
+
   private resetTracking(): void {
     this.voiceTrace.clear();
     this.justesse.reset();
@@ -713,6 +961,7 @@ export class SessionController {
     this.lastReliableVoicePosition = 0;
     this.noVoiceHint = false;
     this.octaveTracker.reset();
+    this.resetScoring();
     this.justesseReading = {
       ...DEFAULT_JUSTESSE,
       state: 'attente',
@@ -785,6 +1034,9 @@ export class SessionController {
       message: messageFromError(error, 'Le micro a été interrompu. Rebranchez-le puis réessayez.'),
       recoverable: true,
     };
+    if (this.recordingStatus === 'recording') {
+      void this.stopRecording();
+    }
     if (this.state.status === 'playing') {
       this.resumeAfterMicrophoneRetry = true;
       try {
@@ -960,6 +1212,7 @@ export class SessionController {
       return;
     }
     if (this.state.status !== 'playing') return;
+    this.cancelLoopCountdown();
     try {
       this.transport.pause();
     } catch {
@@ -968,6 +1221,9 @@ export class SessionController {
     this.stopTicker();
     this.state = reduceSessionState(this.state, { type: 'pause' });
     this.refresh(true);
+    if (this.recordingStatus === 'recording') {
+      await this.stopRecording();
+    }
     void this.releaseWakeLock();
   }
 
@@ -1020,6 +1276,7 @@ export class SessionController {
   /** Réinitialise depuis `ended` puis relance un nouveau compte à rebours. */
   async replay(): Promise<void> {
     if (this.disposed || this.state.status !== 'ended') return;
+    this.resetRecordingState();
     this.resetTracking();
     this.voiceTrace.clear();
     this.state = reduceSessionState(this.state, { type: 'reset' });
@@ -1044,6 +1301,8 @@ export class SessionController {
     }
     const duration = this.readDuration();
     const target = clamp(seconds, 0, duration);
+    const wasLoopCountdown = this.loopCountdown !== null;
+    if (wasLoopCountdown) this.cancelLoopCountdown();
     try {
       this.transport.seek(target);
     } catch {
@@ -1055,23 +1314,36 @@ export class SessionController {
     this.lastVoice = null;
     this.lastReliableVoicePosition = target;
     this.noVoiceHint = false;
+    this.resetScoring();
     this.justesseReading = {
       ...DEFAULT_JUSTESSE,
       state: 'attente',
       rawState: 'attente',
       toleranceCents: this.justesse.getToleranceCents(),
     };
+    const activation = findActiveNote(this.sortedNotes, target);
+    this.scoring.notifySeek(target, activation.activeIndex);
     this.refresh(true);
+    if (wasLoopCountdown && this.state.status === 'playing') {
+      void this.resumeTransportAfterLoopCancel();
+    }
   }
 
   private handleTransportEnded(): void {
     if (this.disposed) return;
     if (this.state.status !== 'playing' && this.state.status !== 'paused') return;
     this.clearCountdownTimer();
+    this.cancelLoopCountdown();
     this.stopTicker();
+    const duration = this.readDuration();
+    this.scoring.finish(duration);
     this.state = reduceSessionState(this.state, { type: 'ended' });
+    this.summary = this.scoring.getSummary(duration);
     this.microphoneActive = false;
     this.refresh(true);
+    if (this.recordingStatus === 'recording') {
+      void this.stopRecording();
+    }
     void this.releaseWakeLock();
     void this.scheduleCleanupMicrophone();
   }
@@ -1091,6 +1363,13 @@ export class SessionController {
   private tick(): void {
     if (this.disposed || this.state.status !== 'playing') return;
     const position = this.readPosition();
+    if (
+      this.loopCountdown === null &&
+      shouldTriggerAbLoop(this.loopPoints, position, isAbLoopActive(this.loopPoints))
+    ) {
+      this.beginAbLoopCountdown();
+      return;
+    }
     const aligned = alignFrameTime(position, {
       manualOffsetMs: this.latencyOffsetMs,
       bounds: latencyBoundsForDevice(),
@@ -1127,13 +1406,14 @@ export class SessionController {
         };
       }
     }
+    this.scoring.advance(aligned, activation.activeIndex);
     this.refresh(false);
   }
 
   // ---------------------------------------------------------------- Trames micro
 
   private handleFrame(frame: AudioPipelineFrame): void {
-    if (this.disposed || this.state.status !== 'playing') return;
+    if (this.disposed || this.state.status !== 'playing' || this.loopCountdown !== null) return;
     const rawPosition = this.readPosition();
     const alignedTime = alignFrameTime(rawPosition, {
       manualOffsetMs: this.latencyOffsetMs,
@@ -1180,6 +1460,15 @@ export class SessionController {
       clarity,
       timestampMs: safeTime * 1000,
     });
+    this.scoring.evaluateFrame({
+      timestampSeconds: safeTime,
+      activeNoteIndex: activation.activeIndex,
+      targetMidi,
+      voiceMidi: output.state === 'voice' ? output.midiFloat : null,
+      octaveShift: shift,
+      voiceState: output.state,
+      clarity,
+    });
     this.refresh(false);
   }
 
@@ -1202,6 +1491,7 @@ export class SessionController {
   setToleranceCents(value: number): void {
     if (!finite(value)) return;
     this.justesse.setToleranceCents(value);
+    this.scoring.setToleranceCents(this.justesse.getToleranceCents());
     this.persistPreferences({ toleranceCents: this.justesse.getToleranceCents() });
     this.refresh(true);
   }
@@ -1232,6 +1522,9 @@ export class SessionController {
         this.stopTicker();
         this.state = reduceSessionState(this.state, { type: 'pause' });
         this.refresh(true);
+        if (this.recordingStatus === 'recording') {
+          void this.stopRecording();
+        }
         void this.releaseWakeLock(true);
       } else if (this.state.status === 'countdown') {
         this.resumeCountdownAfterVisibility = true;
@@ -1262,6 +1555,307 @@ export class SessionController {
     }
   }
 
+  // ---------------------------------------------------------------- Boucle A-B (#63)
+
+  private clearLoopCountdownTimer(): void {
+    if (this.loopCountdownTimer !== null) {
+      clearTimeout(this.loopCountdownTimer);
+      this.loopCountdownTimer = null;
+    }
+  }
+
+  private cancelLoopCountdown(): void {
+    this.clearLoopCountdownTimer();
+    this.loopCountdown = null;
+  }
+
+  private resetAbLoopState(): void {
+    this.cancelLoopCountdown();
+    this.loopPoints = clearAbLoop();
+    this.loopError = null;
+  }
+
+  /** Définit le point A au temps courant de lecture. */
+  setLoopA(): void {
+    if (this.disposed) return;
+    if (
+      this.state.status === 'loading' ||
+      this.state.status === 'error' ||
+      this.state.status === 'ended' ||
+      this.loopCountdown !== null
+    ) {
+      return;
+    }
+    const result = defineLoopPointA(this.loopPoints, this.readPosition(), this.readDuration());
+    if (!result.ok) {
+      this.loopError = result.error;
+      this.refresh(true);
+      return;
+    }
+    this.loopPoints = result.points;
+    this.loopError = null;
+    this.refresh(true);
+  }
+
+  /** Définit le point B et active la boucle si A < B. */
+  setLoopB(): void {
+    if (this.disposed) return;
+    if (
+      this.state.status === 'loading' ||
+      this.state.status === 'error' ||
+      this.state.status === 'ended' ||
+      this.loopCountdown !== null
+    ) {
+      return;
+    }
+    const result = defineLoopPointB(this.loopPoints, this.readPosition(), this.readDuration());
+    if (!result.ok) {
+      this.loopError = result.error;
+      this.refresh(true);
+      return;
+    }
+    this.loopPoints = result.points;
+    this.loopError = null;
+    this.refresh(true);
+  }
+
+  /** Efface A et B et rend la lecture normale depuis la position courante. */
+  clearAbLoop(): void {
+    if (this.disposed) return;
+    const wasCountdown = this.loopCountdown !== null;
+    this.cancelLoopCountdown();
+    this.loopPoints = clearAbLoop();
+    this.loopError = null;
+    this.refresh(true);
+    if (wasCountdown && this.state.status === 'playing') {
+      void this.resumeTransportAfterLoopCancel();
+    }
+  }
+
+  private beginAbLoopCountdown(): void {
+    if (this.disposed || this.loopCountdown !== null) return;
+    try {
+      this.transport.pause();
+    } catch {
+      // Déjà en pause.
+    }
+    this.stopTicker();
+    this.loopCountdown = 3;
+    this.clearLoopCountdownTimer();
+    this.loopCountdownTimer = setTimeout(
+      () => this.stepAbLoopCountdown(),
+      this.loopCountdownStepMs,
+    );
+    this.refresh(true);
+  }
+
+  private stepAbLoopCountdown(): void {
+    this.loopCountdownTimer = null;
+    if (this.disposed || this.state.status !== 'playing' || this.loopCountdown === null) return;
+    if (this.loopCountdown > 1) {
+      this.loopCountdown -= 1;
+      this.loopCountdownTimer = setTimeout(
+        () => this.stepAbLoopCountdown(),
+        this.loopCountdownStepMs,
+      );
+      this.refresh(true);
+      return;
+    }
+    void this.completeAbLoopReturn();
+  }
+
+  private async completeAbLoopReturn(): Promise<void> {
+    this.cancelLoopCountdown();
+    const a = this.loopPoints.a;
+    if (
+      this.disposed ||
+      this.state.status !== 'playing' ||
+      a === null ||
+      !isAbLoopActive(this.loopPoints)
+    ) {
+      this.refresh(true);
+      return;
+    }
+    try {
+      this.transport.seek(a);
+      this.voiceTrace.clear();
+      this.justesse.reset();
+      this.octaveTracker.reset();
+      this.lastVoice = null;
+      this.lastReliableVoicePosition = a;
+      this.noVoiceHint = false;
+      this.resetScoring();
+      this.justesseReading = {
+        ...DEFAULT_JUSTESSE,
+        state: 'attente',
+        rawState: 'attente',
+        toleranceCents: this.justesse.getToleranceCents(),
+      };
+      const activation = findActiveNote(this.sortedNotes, a);
+      this.scoring.notifySeek(a, activation.activeIndex);
+      await this.transport.play(undefined, { fadeMs: AB_LOOP_FADE_MS });
+      if (this.disposed || this.state.status !== 'playing') return;
+      this.startTicker();
+      this.refresh(true);
+    } catch (error) {
+      if (this.disposed) return;
+      this.error = {
+        kind: 'transport',
+        message: messageFromError(error, "La boucle n'a pas pu reprendre la lecture. Réessayez."),
+        recoverable: true,
+      };
+      this.stopTicker();
+      this.state = reduceSessionState(this.state, {
+        type: 'fail',
+        message: this.error.message,
+      });
+      this.refresh(true);
+    }
+  }
+
+  private async resumeTransportAfterLoopCancel(): Promise<void> {
+    try {
+      await this.transport.play(undefined, { fadeMs: AB_LOOP_FADE_MS });
+      if (this.disposed || this.state.status !== 'playing') return;
+      this.startTicker();
+      this.refresh(true);
+    } catch (error) {
+      if (this.disposed) return;
+      this.error = {
+        kind: 'transport',
+        message: messageFromError(error, "La lecture audio n'a pas pu reprendre. Réessayez."),
+        recoverable: true,
+      };
+      this.stopTicker();
+      this.state = reduceSessionState(this.state, {
+        type: 'fail',
+        message: this.error.message,
+      });
+      this.refresh(true);
+    }
+  }
+
+  // ---------------------------------------------------------------- Enregistrement local (#64)
+
+  private cancelRecordingCapture(): void {
+    this.recordingOperation += 1;
+    const recorder = this.recordingRecorder;
+    this.recordingRecorder = null;
+    recorder?.cancel();
+  }
+
+  private revokeRecordingResult(): void {
+    if (this.recordingResult?.url) {
+      revokeRecordingUrl(this.recordingResult.url);
+    }
+    this.recordingResult = null;
+  }
+
+  private resetRecordingState(): void {
+    this.cancelRecordingCapture();
+    this.revokeRecordingResult();
+    this.recordingError = null;
+    this.recordingStatus = 'idle';
+  }
+
+  /** Démarre un enregistrement local (voix seule via le flux micro actif). */
+  async startRecording(): Promise<void> {
+    if (this.disposed) return;
+    if (this.recordingStatus === 'recording' || this.recordingStatus === 'processing') return;
+    if (!this.recordingSupported) {
+      this.recordingError =
+        'L’enregistrement local n’est pas pris en charge par ce navigateur (MediaRecorder indisponible). La session reste entièrement jouable.';
+      this.refresh(true);
+      return;
+    }
+    if (this.state.status !== 'playing') {
+      this.recordingError =
+        'Lancez la lecture de la chanson avant de démarrer l’enregistrement de votre performance.';
+      this.refresh(true);
+      return;
+    }
+    const stream = this.microphone.getStream();
+    if (!stream) {
+      this.recordingError =
+        'Le micro doit être actif pour enregistrer votre voix. Vérifiez l’autorisation puis réessayez.';
+      this.refresh(true);
+      return;
+    }
+    this.revokeRecordingResult();
+    this.recordingOperation += 1;
+    try {
+      const recorder = new LocalPerformanceRecorder(stream, { now: this.now });
+      recorder.start();
+      this.recordingRecorder = recorder;
+      this.recordingStatus = 'recording';
+      this.recordingError = null;
+      this.refresh(true);
+    } catch (error) {
+      this.recordingRecorder = null;
+      this.recordingStatus = 'idle';
+      this.recordingError = messageFromError(
+        error,
+        'L’enregistrement local n’a pas pu démarrer. Vérifiez le micro puis réessayez.',
+      );
+      this.refresh(true);
+    }
+  }
+
+  /** Arrête l’enregistrement courant et publie le résultat local s’il n’est pas vide. */
+  async stopRecording(): Promise<void> {
+    const recorder = this.recordingRecorder;
+    if (this.disposed || !recorder || this.recordingStatus !== 'recording') return;
+    const token = ++this.recordingOperation;
+    this.recordingStatus = 'processing';
+    this.refresh(true);
+    try {
+      const result = await recorder.stop();
+      if (this.recordingRecorder === recorder) this.recordingRecorder = null;
+      if (token !== this.recordingOperation || this.disposed) {
+        if (result?.url) revokeRecordingUrl(result.url);
+        return;
+      }
+      if (!result) {
+        this.recordingStatus = 'idle';
+        this.recordingError =
+          'L’enregistrement était vide : aucun fichier n’a été créé et rien n’a été conservé.';
+        this.refresh(true);
+        return;
+      }
+      this.revokeRecordingResult();
+      this.recordingResult = {
+        url: result.url,
+        mimeType: result.mimeType,
+        fileName: result.fileName,
+        size: result.size,
+        durationSeconds: result.durationSeconds,
+        createdAt: result.createdAt,
+      };
+      this.recordingStatus = 'ready';
+      this.recordingError = null;
+      this.refresh(true);
+    } catch (error) {
+      if (this.recordingRecorder === recorder) this.recordingRecorder = null;
+      if (token !== this.recordingOperation || this.disposed) return;
+      this.recordingStatus = 'idle';
+      this.recordingError = messageFromError(
+        error,
+        'L’enregistrement local a échoué. Vérifiez l’espace disponible puis réessayez.',
+      );
+      this.refresh(true);
+    }
+  }
+
+  /** Efface le résultat local (URL Blob révoquée) et annule toute capture en cours. */
+  clearRecording(): void {
+    if (this.disposed) return;
+    this.cancelRecordingCapture();
+    this.revokeRecordingResult();
+    this.recordingError = null;
+    this.recordingStatus = 'idle';
+    this.refresh(true);
+  }
+
   // ---------------------------------------------------------------- Données du couloir
 
   /** Données lues par la boucle Canvas hors React (aucun setState). */
@@ -1290,11 +1884,19 @@ export class SessionController {
       voiceSample: sample,
       voicePointCount,
       effectiveOctaveShift: this.octaveTracker.getEffectiveShift(),
+      loopA: this.loopPoints.a,
+      loopB: this.loopPoints.b,
+      loopActive: isAbLoopActive(this.loopPoints),
     };
   }
 
   getPitchRange(): PitchRange {
     return this.range;
+  }
+
+  /** Lecture directe du score live pour l'affichage hors React. */
+  getScoreDisplay(): ScoreDisplay {
+    return this.scoring.getDisplay();
   }
 
   getNotes(): readonly TargetNote[] {
@@ -1313,8 +1915,13 @@ export class SessionController {
     return this.readDuration();
   }
 
+  /** Notes telles que déclarées dans le chart, jamais modifiées par la transposition. */
   getChartNotes(): readonly TargetNote[] {
-    return this.notes;
+    return this.originalNotes;
+  }
+
+  getChartPitchCurve(): readonly PitchPoint[] {
+    return this.originalPitchCurve;
   }
 
   // ---------------------------------------------------------------- Fin de vie
@@ -1324,8 +1931,11 @@ export class SessionController {
     this.disposed = true;
     this.loadToken += 1;
     this.operationToken += 1;
+    this.transposeRequest += 1;
     this.clearCountdownTimer();
+    this.clearLoopCountdownTimer();
     this.stopTicker();
+    this.resetRecordingState();
     this.unsubscribeTransport();
     this.unsubscribeMicrophone();
     this.unsubscribeFrames();

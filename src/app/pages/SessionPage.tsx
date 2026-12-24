@@ -10,6 +10,9 @@ import { CapabilityNotice } from '../shell/CapabilityNotice';
 import { JustesseIndicator } from '../session/JustesseIndicator';
 import { LyricsPanel } from '../session/LyricsPanel';
 import { PitchLaneCanvas } from '../session/PitchLaneCanvas';
+import { RecordingPanel } from '../session/RecordingPanel';
+import { ScorePanel } from '../session/ScorePanel';
+import { SummaryPanel } from '../session/SummaryPanel';
 import { TransportBar } from '../session/TransportBar';
 import { restartSession } from '../session/actions';
 import { formatTime } from '../session/format';
@@ -91,6 +94,21 @@ function SessionScreen({ controller }: SessionScreenProps) {
       if (event.key === 'r' || event.key === 'R') {
         event.preventDefault();
         restartSession(controller);
+        return;
+      }
+      if (event.key === 'a' || event.key === 'A') {
+        event.preventDefault();
+        controller.setLoopA();
+        return;
+      }
+      if (event.key === 'b' || event.key === 'B') {
+        event.preventDefault();
+        controller.setLoopB();
+        return;
+      }
+      if (event.key === 'x' || event.key === 'X') {
+        event.preventDefault();
+        controller.clearAbLoop();
       }
     };
     window.addEventListener('keydown', onKeyDown);
@@ -152,6 +170,8 @@ function SessionScreen({ controller }: SessionScreenProps) {
     hasCurve && snapshot.showOriginalPitchCurve
       ? 'La courbe de la voix d’origine est affichée en pointillés.'
       : '',
+    snapshot.loopA !== null ? `Point A de boucle à ${formatTime(snapshot.loopA)}.` : '',
+    snapshot.loopB !== null ? `Point B de boucle à ${formatTime(snapshot.loopB)}.` : '',
   ]
     .filter(Boolean)
     .join(' ');
@@ -308,6 +328,14 @@ function SessionScreen({ controller }: SessionScreenProps) {
             </div>
           ) : null}
 
+          {status === 'ended' && snapshot.summary ? (
+            <SummaryPanel
+              controller={controller}
+              summary={snapshot.summary}
+              notes={snapshot.notes}
+            />
+          ) : null}
+
           <div className="session-stage">
             <section className="panel session-lane-panel" aria-labelledby="session-lane-title">
               <div className="panel__header">
@@ -331,6 +359,9 @@ function SessionScreen({ controller }: SessionScreenProps) {
                   ariaLabel={laneAriaLabel}
                   windowSeconds={laneWindowSeconds}
                   maxDpr={laneMaxDpr}
+                  loopA={snapshot.loopA}
+                  loopB={snapshot.loopB}
+                  loopActive={snapshot.loopActive}
                 />
                 {status === 'countdown' && snapshot.countdown !== null ? (
                   <div
@@ -347,6 +378,22 @@ function SessionScreen({ controller }: SessionScreenProps) {
                       {snapshot.countdown}
                     </span>
                     <span className="session-countdown__text">Préparez-vous…</span>
+                  </div>
+                ) : null}
+                {snapshot.loopCountdown !== null ? (
+                  <div
+                    className="session-countdown session-loop-countdown"
+                    data-testid="loop-countdown"
+                    role="status"
+                    aria-live="assertive"
+                    aria-atomic="true"
+                  >
+                    <span className="session-countdown__value" data-testid="loop-countdown-value">
+                      {snapshot.loopCountdown}
+                    </span>
+                    <span className="session-countdown__text">
+                      Retour au point A dans {snapshot.loopCountdown}…
+                    </span>
                   </div>
                 ) : null}
               </div>
@@ -381,6 +428,12 @@ function SessionScreen({ controller }: SessionScreenProps) {
               </section>
               <section className="panel session-justesse-panel">
                 <JustesseIndicator controller={controller} />
+              </section>
+              <section className="panel session-score-panel">
+                <ScorePanel controller={controller} />
+              </section>
+              <section className="panel session-recording-panel">
+                <RecordingPanel controller={controller} snapshot={snapshot} />
               </section>
             </aside>
           </div>
@@ -440,7 +493,14 @@ export function SessionPage({ controllerFactory }: SessionPageProps) {
     <div className="page session-page">
       {controller ? <SessionScreen controller={controller} /> : <SessionLoadingShell />}
       <div className="session-page__footer">
-        <Link to="/" className={buttonClassName('ghost', 'sm')}>
+        <Link
+          to="/"
+          className={buttonClassName('ghost', 'sm')}
+          data-testid="session-home"
+          onClick={() => {
+            if (controller) void controller.dispose();
+          }}
+        >
           Retour à l’accueil
         </Link>
       </div>

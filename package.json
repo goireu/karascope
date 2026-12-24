@@ -21,7 +21,8 @@
     "test:e2e": "playwright test",
     "measure:session": "node scripts/measure-session.mjs",
     "verify:release": "node scripts/verify-release.mjs",
-    "check:reproducible": "node scripts/check-reproducibility.mjs"
+    "check:reproducible": "node scripts/check-reproducibility.mjs",
+    "measure:transpose": "node scripts/measure-transpose.mjs"
   },
   "engines": {
     "node": ">=22.12"

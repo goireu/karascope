@@ -105,6 +105,27 @@ export function TransportBar({ controller, snapshot, compact = false }: Transpor
     }
   };
 
+  const transposeOptions = [
+    { value: '0', label: '0 — tonalité d’origine' },
+    ...Array.from({ length: 6 }, (_, index) => index + 1).map((semitone) => ({
+      value: String(semitone),
+      label: `+${semitone} demi-ton${semitone > 1 ? 's' : ''} (plus aigu)`,
+    })),
+    ...Array.from({ length: 6 }, (_, index) => -(index + 1)).map((semitone) => ({
+      value: String(semitone),
+      label: `${semitone} demi-ton${Math.abs(semitone) > 1 ? 's' : ''} (plus grave)`,
+    })),
+  ];
+  const transposeDisabled =
+    status === 'loading' ||
+    status === 'error' ||
+    status === 'ended' ||
+    snapshot.transposePending ||
+    !snapshot.transposeSupported;
+  const loopUnavailable = status === 'loading' || status === 'error' || status === 'ended';
+  const loopDefineDisabled = loopUnavailable || snapshot.loopCountdown !== null;
+  const loopClearDisabled = loopUnavailable || (snapshot.loopA === null && snapshot.loopB === null);
+
   return (
     <section className="session-transport" aria-labelledby="session-transport-title">
       <div className="session-transport__top">
@@ -213,9 +234,130 @@ export function TransportBar({ controller, snapshot, compact = false }: Transpor
         </div>
       </div>
 
+      <div
+        className="session-transpose-setting"
+        data-testid="session-transpose-setting"
+        data-transpose-semitones={snapshot.transposeSemitones}
+        data-transpose-pending={snapshot.transposePending ? 'true' : 'false'}
+        data-transpose-supported={snapshot.transposeSupported ? 'true' : 'false'}
+      >
+        <Select
+          id="session-transpose"
+          label="Transposition de la musique et des notes (−6 à +6 demi-tons)"
+          options={transposeOptions}
+          value={String(snapshot.transposeSemitones)}
+          disabled={transposeDisabled}
+          onChange={(event) => void controller.setTransposeSemitones(Number(event.target.value))}
+          data-testid="session-transpose"
+        />
+        <p
+          className={`session-transpose-setting__status${snapshot.transposeError ? ' session-transpose-setting__status--error' : ''}`}
+          data-testid="transpose-status"
+          role="status"
+          aria-live="polite"
+        >
+          {snapshot.transposeStatusMessage}
+        </p>
+        {!snapshot.transposeSupported ? (
+          <p className="session-transpose-setting__hint" data-testid="transpose-fallback">
+            Repli : la chanson reste entièrement jouable à la tonalité d’origine, sans envoi réseau
+            ni modification du fichier.
+          </p>
+        ) : null}
+      </div>
+
+      <section
+        className="session-loop-setting"
+        aria-labelledby="session-loop-title"
+        data-testid="session-loop"
+        data-loop-a={snapshot.loopA ?? ''}
+        data-loop-b={snapshot.loopB ?? ''}
+        data-loop-active={snapshot.loopActive ? 'true' : 'false'}
+        data-loop-countdown={snapshot.loopCountdown ?? ''}
+      >
+        <div className="session-loop-setting__head">
+          <div>
+            <h3 id="session-loop-title">Boucle A-B</h3>
+            <p className="panel__hint">
+              Répétez un passage difficile sans relancer la chanson. Les points restent actifs
+              jusqu’à leur effacement ou la sortie de la session.
+            </p>
+          </div>
+          <span className="pill" data-testid="loop-status">
+            {snapshot.loopActive ? 'Boucle active' : 'Boucle inactive'}
+          </span>
+        </div>
+        <div className="session-loop-setting__actions">
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={() => controller.setLoopA()}
+            disabled={loopDefineDisabled}
+            aria-keyshortcuts="A"
+            data-testid="loop-set-a"
+          >
+            Définir A
+          </Button>
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={() => controller.setLoopB()}
+            disabled={loopDefineDisabled}
+            aria-keyshortcuts="B"
+            data-testid="loop-set-b"
+          >
+            Définir B
+          </Button>
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => controller.clearAbLoop()}
+            disabled={loopClearDisabled}
+            aria-keyshortcuts="X"
+            data-testid="loop-clear"
+          >
+            Effacer la boucle
+          </Button>
+        </div>
+        <dl className="session-loop-setting__points">
+          <div>
+            <dt>Point A</dt>
+            <dd data-testid="loop-a-value">
+              {snapshot.loopA === null ? 'Non défini' : formatTime(snapshot.loopA)}
+            </dd>
+          </div>
+          <div>
+            <dt>Point B</dt>
+            <dd data-testid="loop-b-value">
+              {snapshot.loopB === null ? 'Non défini' : formatTime(snapshot.loopB)}
+            </dd>
+          </div>
+        </dl>
+        {snapshot.loopCountdown !== null ? (
+          <p
+            className="session-loop-setting__countdown"
+            role="status"
+            data-testid="loop-return-status"
+          >
+            Retour au point A dans {snapshot.loopCountdown}…
+          </p>
+        ) : null}
+        {snapshot.loopError ? (
+          <p className="session-loop-setting__error" role="alert" data-testid="loop-error">
+            {snapshot.loopError}
+          </p>
+        ) : null}
+        <p className="session-loop-setting__hint">
+          Repères sur le couloir : <strong>A</strong> triangle + trait continu, <strong>B</strong>{' '}
+          carré + pointillés (lisibles sans la couleur). Retour à A avec fondu bref après le compte
+          à rebours.
+        </p>
+      </section>
+
       <p className="session-transport__shortcuts" data-testid="session-shortcuts">
         Raccourcis : <kbd>Espace</kbd> lecture/pause · <kbd>←</kbd> <kbd>→</kbd> ±5 s · <kbd>R</kbd>{' '}
-        recommencer. Les raccourcis sont inactifs dans les champs de saisie.
+        recommencer · <kbd>A</kbd> définir A · <kbd>B</kbd> définir B · <kbd>X</kbd> effacer la
+        boucle. Les raccourcis sont inactifs dans les champs de saisie.
       </p>
     </section>
   );

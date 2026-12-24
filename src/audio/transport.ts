@@ -9,12 +9,25 @@ import {
   isAudioContextSuspended,
   resumeAudioContext,
 } from './audioContext';
+import {
+  TRANSPOSE_MAX_BUFFER_BYTES,
+  clampTransposeSemitones,
+  estimateTransposeWorkBytes,
+  isTransposableBuffer,
+  pitchShiftChannels,
+} from './pitchShift';
 
 export type TransportState =
   'idle' | 'loading' | 'ready' | 'playing' | 'paused' | 'ended' | 'error';
 
 export type TransportErrorCode =
-  'INVALID_STATE' | 'INVALID_POSITION' | 'DECODE_FAILED' | 'AUDIO_CONTEXT_ERROR' | 'CANCELLED';
+  | 'INVALID_STATE'
+  | 'INVALID_POSITION'
+  | 'DECODE_FAILED'
+  | 'AUDIO_CONTEXT_ERROR'
+  | 'CANCELLED'
+  | 'TRANSPOSE_UNSUPPORTED'
+  | 'TRANSPOSE_FAILED';
 
 const TRANSPORT_ERROR_MESSAGES: Record<TransportErrorCode, string> = {
   INVALID_STATE: "Cette action n'est pas possible dans l'état actuel du lecteur audio.",
@@ -23,6 +36,10 @@ const TRANSPORT_ERROR_MESSAGES: Record<TransportErrorCode, string> = {
   AUDIO_CONTEXT_ERROR:
     "Le moteur audio du navigateur n'a pas pu démarrer la lecture. Rechargez la page, puis réessayez.",
   CANCELLED: "Le chargement de l'audio a été annulé.",
+  TRANSPOSE_UNSUPPORTED:
+    "La transposition audio n'est pas prise en charge par ce navigateur ou ce fichier. La session reste jouable à la tonalité d'origine.",
+  TRANSPOSE_FAILED:
+    'La transposition audio a échoué. La session reste jouable à la tonalité précédente.',
 };
 
 /** Erreur du transport audio avec code stable et message français. */
@@ -38,6 +55,10 @@ export class TransportError extends Error {
 
 export interface TransportAudioBufferLike {
   readonly duration: number;
+  readonly sampleRate?: number;
+  readonly length?: number;
+  readonly numberOfChannels?: number;
+  getChannelData?(channel: number): Float32Array;
 }
 
 export interface TransportBufferSourceLike {
@@ -53,6 +74,8 @@ export interface TransportGainNodeLike {
   readonly gain: {
     value: number;
     setValueAtTime?(value: number, startTime: number): void;
+    linearRampToValueAtTime?(value: number, endTime: number): void;
+    cancelScheduledValues?(startTime: number): void;
   };
   connect(destination: unknown): unknown;
   disconnect(): void;
@@ -64,6 +87,11 @@ export interface TransportAudioContextLike {
   readonly state?: string;
   createBufferSource(): TransportBufferSourceLike;
   createGain?(): TransportGainNodeLike;
+  createBuffer?(
+    numberOfChannels: number,
+    length: number,
+    sampleRate: number,
+  ): TransportAudioBufferLike;
   decodeAudioData(data: ArrayBuffer): Promise<TransportAudioBufferLike>;
   resume?(): Promise<void>;
   close?(): Promise<void>;
@@ -74,6 +102,13 @@ export interface TransportSnapshot {
   position: number;
   duration: number;
   error: TransportError | null;
+}
+
+export interface TransportTransposeInfo {
+  semitones: number;
+  supported: boolean;
+  processingMs: number;
+  addedLatencyMs: number;
 }
 
 export type TransportEvent =
@@ -97,6 +132,12 @@ function defaultAudioContextFactory(): TransportAudioContextLike {
   return new Constructor() as unknown as TransportAudioContextLike;
 }
 
+function finiteFadeMs(value: unknown): number {
+  return typeof value === 'number' && Number.isFinite(value) && value > 0
+    ? Math.min(120, value)
+    : 0;
+}
+
 function clampPosition(value: number, duration: number): number {
   if (!Number.isFinite(value)) return 0;
   return Math.min(Math.max(0, value), Math.max(0, duration));
@@ -113,7 +154,12 @@ export class AudioTransport {
   private buffer: TransportAudioBufferLike | null = null;
   private lastError: TransportError | null = null;
   private source: TransportBufferSourceLike | null = null;
+  private sourceFadeGain: TransportGainNodeLike | null = null;
   private gainNode: TransportGainNodeLike | null = null;
+  private originalBuffer: TransportAudioBufferLike | null = null;
+  private transposeSemitones = 0;
+  private transposeCache = new Map<number, TransportAudioBufferLike>();
+  private transposeProcessingMs = 0;
   private volume = 0.8;
   private offsetSeconds = 0;
   private startedAtContextTime = 0;
@@ -140,6 +186,146 @@ export class AudioTransport {
 
   getDuration(): number {
     return this.buffer?.duration ?? 0;
+  }
+
+  /** Indique si le tampon décodé expose des échantillons transposables. */
+  isTransposeSupported(): boolean {
+    return isTransposableBuffer(this.originalBuffer ?? this.buffer);
+  }
+
+  getTransposeInfo(): TransportTransposeInfo {
+    return {
+      semitones: this.transposeSemitones,
+      supported: this.isTransposeSupported(),
+      processingMs: this.transposeProcessingMs,
+      addedLatencyMs: 0,
+    };
+  }
+
+  private createShiftedBuffer(
+    semitones: number,
+    original: TransportAudioBufferLike,
+  ): TransportAudioBufferLike {
+    if (!isTransposableBuffer(original)) {
+      throw new TransportError('TRANSPOSE_UNSUPPORTED');
+    }
+    const sampleRate = original.sampleRate!;
+    const channelCount = original.numberOfChannels!;
+    const length = original.length!;
+    if (estimateTransposeWorkBytes(length, channelCount) > TRANSPOSE_MAX_BUFFER_BYTES) {
+      throw new TransportError(
+        'TRANSPOSE_FAILED',
+        'La transposition audio est désactivée : ce fichier est trop long pour être traité localement sans saturer la mémoire. La session reste jouable à la tonalité d’origine.',
+      );
+    }
+    if (
+      typeof this.context?.createBuffer !== 'function' &&
+      typeof (globalThis as { AudioBuffer?: unknown }).AudioBuffer !== 'function'
+    ) {
+      throw new TransportError('TRANSPOSE_UNSUPPORTED');
+    }
+    try {
+      const channels: Float32Array[] = [];
+      for (let channel = 0; channel < channelCount; channel += 1) {
+        const data = original.getChannelData!(channel);
+        if (!(data instanceof Float32Array)) {
+          throw new TransportError('TRANSPOSE_UNSUPPORTED');
+        }
+        channels.push(data);
+      }
+      const shifted = pitchShiftChannels(channels, sampleRate, semitones);
+      let nextBuffer: TransportAudioBufferLike;
+      if (typeof this.context?.createBuffer === 'function') {
+        nextBuffer = this.context.createBuffer(
+          shifted.channels.length,
+          shifted.length,
+          shifted.sampleRate,
+        );
+      } else {
+        const Constructor = (
+          globalThis as { AudioBuffer: new (options: AudioBufferOptions) => AudioBuffer }
+        ).AudioBuffer;
+        nextBuffer = new Constructor({
+          numberOfChannels: shifted.channels.length,
+          length: shifted.length,
+          sampleRate: shifted.sampleRate,
+        }) as unknown as TransportAudioBufferLike;
+      }
+      if (typeof nextBuffer.getChannelData !== 'function') {
+        throw new TransportError('TRANSPOSE_FAILED');
+      }
+      for (let channel = 0; channel < shifted.channels.length; channel += 1) {
+        const target = nextBuffer.getChannelData(channel);
+        if (!target || target.length < shifted.length) {
+          throw new TransportError('TRANSPOSE_FAILED');
+        }
+        target.set(shifted.channels[channel]!.subarray(0, shifted.length));
+      }
+      return nextBuffer;
+    } catch (error) {
+      if (error instanceof TransportError) throw error;
+      throw new TransportError('TRANSPOSE_FAILED', undefined, { cause: error });
+    }
+  }
+
+  /**
+   * Transpose l'audio de ±6 demi-tons sans changer le tempo ni la durée (#61).
+   * Le calcul est hors ligne ; si la lecture est en cours, l'ancienne source est
+   * arrêtée avant de démarrer la nouvelle à la même position (aucune lecture double).
+   */
+  async setTranspose(semitones: number): Promise<TransportTransposeInfo> {
+    if (this.state === 'loading' || this.state === 'idle') {
+      throw new TransportError('INVALID_STATE');
+    }
+    const shift = clampTransposeSemitones(semitones);
+    const original = this.originalBuffer ?? this.buffer;
+    if (!original) throw new TransportError('INVALID_STATE');
+
+    if (shift !== this.transposeSemitones || !this.buffer) {
+      const wasPlaying = this.state === 'playing';
+      const position = this.getPosition();
+      let nextBuffer: TransportAudioBufferLike;
+      let processingMs = 0;
+      if (shift === 0) {
+        nextBuffer = original;
+      } else {
+        const cached = this.transposeCache.get(shift);
+        if (cached) {
+          nextBuffer = cached;
+          processingMs = this.transposeProcessingMs;
+        } else {
+          const startedAt = typeof performance !== 'undefined' ? performance.now() : Date.now();
+          nextBuffer = this.createShiftedBuffer(shift, original);
+          const endedAt = typeof performance !== 'undefined' ? performance.now() : Date.now();
+          processingMs = Math.max(0, endedAt - startedAt);
+          this.transposeCache.set(shift, nextBuffer);
+        }
+      }
+      if (wasPlaying) {
+        this.releaseSource();
+      }
+      this.transposeSemitones = shift;
+      this.buffer = nextBuffer;
+      this.transposeProcessingMs = processingMs;
+      if (wasPlaying) {
+        const duration = this.getDuration();
+        if (position >= duration) {
+          this.offsetSeconds = duration;
+          this.state = 'ended';
+          this.emit('statechange');
+        } else {
+          const source = this.createAndStartSource(position, 12);
+          this.source = source;
+          this.offsetSeconds = position;
+          this.startedAtContextTime = this.context?.currentTime ?? 0;
+          this.state = 'playing';
+          this.emit('statechange');
+        }
+      } else {
+        this.emit('statechange');
+      }
+    }
+    return this.getTransposeInfo();
   }
 
   /**
@@ -267,6 +453,10 @@ export class AudioTransport {
         throw new TransportError('DECODE_FAILED');
       }
       this.buffer = decoded;
+      this.originalBuffer = decoded;
+      this.transposeCache.clear();
+      this.transposeSemitones = 0;
+      this.transposeProcessingMs = 0;
       this.offsetSeconds = 0;
       this.state = 'ready';
       this.emit('statechange');
@@ -291,7 +481,7 @@ export class AudioTransport {
   }
 
   /** Démarre ou reprend la lecture depuis un offset optionnel, en secondes. */
-  async play(offset?: number): Promise<void> {
+  async play(offset?: number, options?: { fadeMs?: number }): Promise<void> {
     if (this.state === 'playing' || this.state === 'loading') {
       throw new TransportError(
         'INVALID_STATE',
@@ -342,14 +532,15 @@ export class AudioTransport {
     }
 
     this.releaseSource();
-    const source = this.createAndStartSource(startOffset);
+    const fadeMs = options?.fadeMs;
+    const source = this.createAndStartSource(startOffset, fadeMs);
     this.source = source;
     this.offsetSeconds = startOffset;
     this.state = 'playing';
     this.emit('statechange');
   }
 
-  private createAndStartSource(offsetSeconds: number): TransportBufferSourceLike {
+  private createAndStartSource(offsetSeconds: number, fadeMs = 0): TransportBufferSourceLike {
     if (!this.context || !this.buffer) {
       throw new TransportError('INVALID_STATE');
     }
@@ -364,9 +555,38 @@ export class AudioTransport {
     source.onended = () => this.handleSourceEnded(source, generation);
     const gain = this.ensureGainNode();
     const destination = gain ?? this.context.destination;
-    if (destination !== undefined) {
+    let fadeGain: TransportGainNodeLike | null = null;
+    const fadeSeconds = finiteFadeMs(fadeMs);
+    if (
+      fadeSeconds > 0 &&
+      typeof this.context.createGain === 'function' &&
+      destination !== undefined
+    ) {
       try {
-        source.connect(destination);
+        fadeGain = this.context.createGain();
+        fadeGain.gain.value = 0;
+        if (typeof fadeGain.gain.setValueAtTime === 'function') {
+          const now = this.context.currentTime;
+          fadeGain.gain.setValueAtTime(0, now);
+          if (typeof fadeGain.gain.linearRampToValueAtTime === 'function') {
+            fadeGain.gain.linearRampToValueAtTime(1, now + fadeSeconds / 1000);
+          } else {
+            fadeGain.gain.value = 1;
+          }
+        } else {
+          fadeGain.gain.value = 1;
+        }
+        fadeGain.connect(destination);
+        this.sourceFadeGain = fadeGain;
+      } catch {
+        fadeGain = null;
+        this.sourceFadeGain = null;
+      }
+    }
+    const effectiveDestination = fadeGain ?? destination;
+    if (effectiveDestination !== undefined) {
+      try {
+        source.connect(effectiveDestination);
       } catch {
         // Une sortie optionnelle absente en test ne bloque pas la lecture.
       }
@@ -403,7 +623,7 @@ export class AudioTransport {
    * Se déplace dans l'audio. En lecture, l'ancienne source est arrêtée avant
    * de démarrer la nouvelle : aucun chevauchement audible.
    */
-  seek(seconds: number): void {
+  seek(seconds: number, options?: { fadeMs?: number }): void {
     if (
       this.state !== 'ready' &&
       this.state !== 'paused' &&
@@ -422,7 +642,8 @@ export class AudioTransport {
     const wasPlaying = this.state === 'playing';
 
     if (wasPlaying) {
-      this.releaseSource();
+      const fadeMs = options?.fadeMs;
+      this.releaseSource(fadeMs);
       // Un offset exactement à la fin termine proprement la lecture.
       if (target >= this.getDuration()) {
         this.offsetSeconds = this.getDuration();
@@ -430,7 +651,7 @@ export class AudioTransport {
         this.emit('statechange');
         return;
       }
-      const source = this.createAndStartSource(target);
+      const source = this.createAndStartSource(target, fadeMs);
       this.source = source;
       this.offsetSeconds = target;
       this.state = 'playing';
@@ -470,6 +691,10 @@ export class AudioTransport {
     this.loadToken += 1;
     this.releaseSource();
     this.buffer = null;
+    this.originalBuffer = null;
+    this.transposeCache.clear();
+    this.transposeSemitones = 0;
+    this.transposeProcessingMs = 0;
     this.offsetSeconds = 0;
     this.lastError = null;
     const changed = this.state !== 'idle' || this.getDuration() !== 0;
@@ -500,21 +725,67 @@ export class AudioTransport {
     }
   }
 
-  private releaseSource(): void {
+  private releaseSource(fadeMs = 0): void {
     const source = this.source;
     this.source = null;
     this.sourceGeneration += 1;
-    if (!source) return;
-    source.onended = null;
-    try {
-      source.stop();
-    } catch {
-      // La source est peut-être déjà arrêtée ou terminée.
+    const fadeGain = this.sourceFadeGain;
+    this.sourceFadeGain = null;
+    const fadeSeconds = finiteFadeMs(fadeMs);
+    if (source) {
+      source.onended = null;
+      if (
+        fadeSeconds > 0 &&
+        fadeGain &&
+        this.context &&
+        typeof fadeGain.gain.linearRampToValueAtTime === 'function'
+      ) {
+        try {
+          const now = this.context.currentTime;
+          const current = Number.isFinite(fadeGain.gain.value) ? fadeGain.gain.value : 1;
+          if (typeof fadeGain.gain.cancelScheduledValues === 'function') {
+            fadeGain.gain.cancelScheduledValues(now);
+          }
+          if (typeof fadeGain.gain.setValueAtTime === 'function') {
+            fadeGain.gain.setValueAtTime(current, now);
+          }
+          fadeGain.gain.linearRampToValueAtTime(0, now + fadeSeconds / 1000);
+          source.stop(now + fadeSeconds / 1000 + 0.005);
+          source.onended = () => {
+            try {
+              source.disconnect();
+            } catch {
+              // Déjà déconnectée.
+            }
+            try {
+              fadeGain.disconnect();
+            } catch {
+              // Déjà déconnectée.
+            }
+          };
+          return;
+        } catch {
+          // Repli sur une libération immédiate.
+          source.onended = null;
+        }
+      }
+      try {
+        source.stop();
+      } catch {
+        // La source est peut-être déjà arrêtée ou terminée.
+      }
+      try {
+        source.disconnect();
+      } catch {
+        // Déjà déconnectée.
+      }
     }
-    try {
-      source.disconnect();
-    } catch {
-      // Déjà déconnectée.
+    if (fadeGain) {
+      try {
+        fadeGain.disconnect();
+      } catch {
+        // Déjà déconnectée.
+      }
     }
   }
 
@@ -533,6 +804,14 @@ export class AudioTransport {
       source.disconnect();
     } catch {
       // Déjà déconnectée.
+    }
+    if (this.sourceFadeGain) {
+      try {
+        this.sourceFadeGain.disconnect();
+      } catch {
+        // Déjà déconnectée.
+      }
+      this.sourceFadeGain = null;
     }
     this.offsetSeconds = this.getDuration();
     this.state = 'ended';

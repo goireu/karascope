@@ -18,6 +18,7 @@ import { Button, buttonClassName, Field } from '../../ui';
 import { formatTime } from '../session/format';
 import { FileDropzone } from '../import/FileDropzone';
 import { MidiImportPanel } from '../import/MidiImportPanel';
+import { LrcSyncAssistant } from '../import/LrcSyncAssistant';
 
 type ImportStep = 1 | 2 | 3;
 
@@ -71,6 +72,7 @@ export function ImportPage({ decodeAudio, storageFactory }: ImportPageProps = {}
   const [chartError, setChartError] = useState<string | null>(null);
   const chartToken = useRef(0);
 
+  const [lrcAssistantOpen, setLrcAssistantOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
 
@@ -295,6 +297,57 @@ export function ImportPage({ decodeAudio, storageFactory }: ImportPageProps = {}
                 testId="import-lrc-dropzone"
               />
             </div>
+
+            <div className="import-lrc-assistant-open">
+              <p className="panel__hint">
+                Pas encore de paroles synchronisées ? Créez-les localement en tapant le début de
+                chaque ligne pendant la lecture de l’audio importé.
+              </p>
+              <Button
+                variant="secondary"
+                size="sm"
+                disabled={!audioInfo}
+                onClick={() => setLrcAssistantOpen(true)}
+                data-testid="open-lrc-assistant"
+              >
+                Ouvrir l’assistant tap-to-sync
+              </Button>
+            </div>
+
+            {lrcAssistantOpen && audioInfo && audioFile ? (
+              <LrcSyncAssistant
+                open={lrcAssistantOpen}
+                onClose={() => setLrcAssistantOpen(false)}
+                audioFile={audioFile}
+                duration={chartImported?.chart.duration ?? audioInfo.duration}
+                title={title}
+                artist={artist}
+                onApply={(payload) => {
+                  lrcToken.current += 1;
+                  try {
+                    validateLrcDuration(
+                      payload.parsed,
+                      chartImported?.chart.duration ?? audioInfo.duration,
+                    );
+                  } catch (caught) {
+                    setLrcError(
+                      errorText(caught, 'Le LRC synchronisé dépasse la durée de la chanson.'),
+                    );
+                    setLrcAssistantOpen(false);
+                    return;
+                  }
+                  setLrcError(null);
+                  setLrcFile(new File([payload.lrcText], payload.fileName, { type: 'text/plain' }));
+                  setLrcImported({
+                    parsed: payload.parsed,
+                    text: payload.lrcText,
+                    fileName: payload.fileName,
+                    size: payload.size,
+                  });
+                  setLrcAssistantOpen(false);
+                }}
+              />
+            ) : null}
 
             <div className="import-example">
               <p className="panel__hint">
