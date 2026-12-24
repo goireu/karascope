@@ -154,10 +154,25 @@ indisponible.
 - **Repli** : sans `MediaRecorder`, un message français explique l’indisponibilité, le bouton est
   désactivé et la session reste entièrement jouable.
 
+## 7. Import SRT et filtrage des paroles
+
+- L’étape 2 de l’import accepte désormais un fichier `.srt` en plus du `.lrc` (voir
+  [`docs/import-srt-filtrage.md`](import-srt-filtrage.md) pour le format, la détection
+  extension/contenu, les erreurs et les règles exactes de filtrage).
+- Le parseur `src/song/srt.ts` gère numéros optionnels, timestamps virgule/point, réglages ignorés,
+  texte multi-lignes, entrées vides, BOM/CRLF, chevauchements et tri stable ; les fins de cue sont
+  conservées dans `lyricsLines` (IndexedDB) en plus de la conversion LRC filtrée.
+- Le moteur pur `src/song/lyricsFilter.ts` filtre toutes les paroles importées ou collées (SRT,
+  LRC lignes/mots, assistant tap-to-sync et son export `.lrc`, chargement de session) pour ne garder
+  que texte et ponctuation Unicode : emojis composés, pictogrammes, symboles décoratifs/mathématiques,
+  contrôles/invisibles et balises de style retirés, entités HTML décodées, lignes vides supprimées.
+- Parcours E2E Chromium dédié : `e2e/import-srt.spec.ts`.
+
 ## Validation et critères non exécutés
 
-Les tests automatisés couvrent le moteur pur, le contrôleur et l’interface (Vitest), un parcours
-E2E Chromium avec micro factice (`e2e/evolutions.spec.ts`) et les artefacts de transposition.
+Les tests automatisés couvrent le moteur pur, le contrôleur et l’interface (Vitest), des parcours
+E2E Chromium avec micro factice (`e2e/evolutions.spec.ts` et `e2e/import-srt.spec.ts`) et les
+artefacts de transposition.
 Les critères suivants exigent un matériel ou un navigateur réel et restent **non cochés** dans cet
 environnement Linux arm64 (Chromium headless, micro factice) :
 

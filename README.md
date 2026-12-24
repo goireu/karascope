@@ -10,8 +10,10 @@ Version **1.0.0** — voir [`CHANGELOG.md`](CHANGELOG.md).
 
 - **Chanter juste en voyant sa voix** : un couloir de hauteur affiche la mélodie cible, la trace
   de votre voix en temps réel et, en option, la courbe F0 d’origine en pointillés.
-- **Paroles synchronisées** : LRC standard ou enrichi (mot par mot), avec mise en évidence du mot
-  actif. En vue mobile compacte, une seule ligne de paroles reste lisible.
+- **Paroles synchronisées** : LRC standard ou enrichi (mot par mot) ou sous-titres **SRT**, avec
+  mise en évidence du mot actif et filtrage automatique (texte et ponctuation uniquement : emojis,
+  symboles décoratifs et balises de style retirés). En vue mobile compacte, une seule ligne de
+  paroles reste lisible.
 - **Justesse en direct** : note française, octave, cents et état de justesse (juste, trop bas,
   trop haut, mauvaise note, silence, attente) avec des repères non colorés.
 - **Score, combo et bilan** : score local par phrase et global (barème documenté), combo avec
@@ -21,12 +23,13 @@ Version **1.0.0** — voir [`CHANGELOG.md`](CHANGELOG.md).
   avec calcul local hors ligne, latence ajoutée nulle et repli si indisponible.
 - **Boucle A-B** : répétez un passage difficile avec points A/B, compte à rebours, retour avec
   fondu bref et raccourcis `A`/`B`/`X`.
-- **Assistant LRC tap-to-sync** : collez les paroles, tapez le début de chaque ligne sur l’audio
-  importé, ajustez, prévisualisez et enregistrez le LRC localement.
+- **Assistant LRC tap-to-sync** : collez les paroles (filtrées automatiquement), tapez le début de
+  chaque ligne sur l’audio importé, ajustez, prévisualisez et enregistrez le LRC localement.
 - **Enregistrement local** : enregistrez votre voix pendant la session, écoutez et téléchargez le
   résultat depuis l’appareil, puis effacez-le après confirmation.
-- **Import local** : audio MP3/WAV/OGG (50 Mo max), LRC optionnel (2 Mo max) et partition
-  `chart.json` obligatoire (2 Mo max), avec import MIDI optionnel de la mélodie et assistant LRC.
+- **Import local** : audio MP3/WAV/OGG (50 Mo max), paroles **LRC ou SRT** optionnelles (2 Mo max),
+  filtrage texte/ponctuation et partition `chart.json` obligatoire (2 Mo max), avec import MIDI
+  optionnel de la mélodie et assistant LRC.
 - **Réglages par appareil** : micro, volume, sensibilité, latence, tolérance de justesse,
   comparaison d’octave, courbe d’origine, affichage du score et du résumé, contraste et mouvement
   réduit.
@@ -123,18 +126,24 @@ Dans **Import** (`/import`) :
 
 1. Déposez ou choisissez un fichier audio **MP3, WAV ou OGG** (50 Mo maximum), qui est décodé
    localement pour vérifier sa durée.
-2. Ajoutez éventuellement un fichier **LRC** (standard ou enrichi, 2 Mo maximum). Les erreurs sont
-   localisées par numéro de ligne. Sans LRC, l’assistant **tap-to-sync** permet de coller les
-   paroles, de les horodater pendant la lecture de l’audio (touche `T` ou bouton, écart minimal
-   0,05 s), d’ajuster par pas de 0,05 s, de prévisualiser puis d’utiliser ou télécharger le `.lrc`.
+2. Ajoutez éventuellement un fichier de paroles **LRC** (standard ou enrichi) ou **SRT**
+   (sous-titres `.srt`, horodatages `HH:MM:SS,mmm` ou point), 2 Mo maximum. Les erreurs LRC sont
+   localisées par numéro de ligne et les SRT invalides (vide, timestamp invalide, aucun cue) sont
+   refusés avec un message clair. Les paroles importées ou collées sont **filtrées** pour ne
+   conserver que le texte et la ponctuation (emojis, symboles et balises retirés ; voir
+   [`docs/import-srt-filtrage.md`](docs/import-srt-filtrage.md)). Sans fichier, l’assistant
+   **tap-to-sync** permet de coller les paroles, de les horodater pendant la lecture de l’audio
+   (touche `T` ou bouton, écart minimal 0,05 s), d’ajuster par pas de 0,05 s, de prévisualiser puis
+   d’utiliser ou télécharger le `.lrc` filtré.
 3. Ajoutez obligatoirement une partition **`chart.json`** (2 Mo maximum). Un exemple minimal est
    téléchargeable depuis l’écran d’import (`public/exemple-chart.json`).
 4. Vérifiez le titre et l’artiste, puis enregistrez : rien n’est écrit dans IndexedDB avant la
    validation finale, et une annulation ne laisse pas de blob orphelin.
 
-Le format complet des partitions et du LRC — champs obligatoires, unités en **secondes
-flottantes** (jamais de millisecondes), notes MIDI 0–127, tri, exemples JSON/LRC complets et
-erreurs françaises fréquentes — est documenté dans [`docs/chart-format.md`](docs/chart-format.md).
+Le format complet des partitions, du LRC et du SRT — champs obligatoires, unités en **secondes
+flottantes** (jamais de millisecondes), notes MIDI 0–127, tri, exemples JSON/LRC/SRT complets,
+erreurs françaises fréquentes et règles exactes de filtrage — est documenté dans
+[`docs/chart-format.md`](docs/chart-format.md) et [`docs/import-srt-filtrage.md`](docs/import-srt-filtrage.md).
 
 L’import **MIDI** optionnel de la mélodie (via `@tonejs/midi`, licence MIT) permet de remplacer
 les notes cibles à partir d’une piste non percussive, avec tempos, offset et aperçu ; le MIDI doit
@@ -308,8 +317,9 @@ src/
   session/   machine à états, contrôleur, paroles, géométrie du couloir, trace de voix,
              octave, justesse, score/combinaison, boucle A-B, transposition, Wake Lock,
              renderer Canvas, chargement de la démo
-  song/      types, validation de partition, parseur LRC, moteur tap-to-sync, démo
-  import/    validation audio/LRC/chart, conversion MIDI
+  song/      types, validation de partition, parseurs LRC/SRT, filtre des paroles, moteur
+             tap-to-sync, démo
+  import/    validation audio/LRC/SRT/chart, détection de format, conversion MIDI
   library/   chargement de la bibliothèque et gestion du stockage
   pwa/       générateur de service worker, client de mise à jour
   storage/   IndexedDB des chansons, préférences locales, état d’onboarding
@@ -328,7 +338,8 @@ public/      icônes PWA, manifeste, exemple de partition, démo « Au clair de 
   `e2e/mobile.spec.ts` (vue compacte, safe areas, paysage, DPR, latence mobile),
   `e2e/pwa-offline.spec.ts` (manifeste, précache, rechargement et lecture réseau coupé) et
   `e2e/evolutions.spec.ts` (score, bilan, transposition, assistant LRC, boucle A-B, enregistrement
-  local et affichage optionnel du score et du résumé).
+  local et affichage optionnel du score et du résumé), ainsi que `e2e/import-srt.spec.ts` (import
+  SRT filtré jusqu’à la session, erreurs SRT et non-régression LRC filtré).
 - Le workflow `.github/workflows/ci.yml` exécute sur chaque `push` et `pull_request` : `npm ci`,
   `typecheck`, `lint`, `format:check`, `npm test`, `build` et les tests E2E Chromium. Aucun secret
   n’est requis et aucun déploiement n’est déclenché.
@@ -337,7 +348,8 @@ public/      icônes PWA, manifeste, exemple de partition, démo « Au clair de 
 
 ## Documentation
 
-- [`docs/chart-format.md`](docs/chart-format.md) — format `chart.json` et LRC, exemples et erreurs.
+- [`docs/chart-format.md`](docs/chart-format.md) — format `chart.json`, LRC et SRT, exemples et erreurs.
+- [`docs/import-srt-filtrage.md`](docs/import-srt-filtrage.md) — import SRT, détection LRC/SRT, validation et règles exactes de filtrage des paroles (texte et ponctuation uniquement).
 - [`docs/test-matrix-v1.md`](docs/test-matrix-v1.md) — matrice de tests manuels, protocole
   d’alignement et checklist de publication v1.0.
 - [`docs/publication-v1.md`](docs/publication-v1.md) — build statique, base, hébergement, HTTPS,

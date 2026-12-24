@@ -6,15 +6,15 @@ appareil ou d’un navigateur réel et reste non vérifié dans l’environnemen
 
 ## Couvert automatiquement
 
-| Domaine                 | Vérifications principales                                                                                    | Tests                                                                                                     |
-| ----------------------- | ------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------- |
-| Accueil et bibliothèque | Démo épinglée, chansons importées triées, durée du chart, jauge, suppression confirmée, erreur + Réessayer   | `HomePage.test.tsx`, `App.test.tsx`, `LibrarySection.test.tsx`                                            |
-| Import audio/LRC/chart  | Validation audio décodé, garde-fou de taille, chart obligatoire, LRC borné, annulation sans écriture, résumé | `ImportPage.test.tsx`, `src/import/*.test.ts`                                                             |
-| Import MIDI             | Pistes non percussives, mélodie présélectionnée, tempos, offset, aperçu, erreurs françaises, conversion      | `MidiImportPanel.test.tsx`, `midi.test.ts`                                                                |
-| Réglages                | Application immédiate (session, Tuner, coque), persistance, bornes 10–50 cents, confirmations, clavier/ARIA  | `SettingsPage.test.tsx`, `controller.test.ts`, `preferences.test.ts`                                      |
-| Onboarding              | Affichage avant l’accueil, 3 étapes, micro explicite, refus mémorisé, calibration ou manuel, relance         | `OnboardingPage.test.tsx`, `interactiveCalibration.test.ts`, `App.test.tsx`                               |
-| Stockage                | Estimation API et repli sur blobs, tailles lisibles, suppression complète, orphelins, quota français         | `StoragePage.test.tsx`, `storageManagement.test.ts`, `songStorage.test.ts`                                |
-| PWA hors-ligne          | Manifeste/icônes, précache explicite, aucun cache runtime ni audio importé, nettoyage anciens caches, E2E    | `serviceWorkerSource.test.ts`, `pwaPlugin.test.ts`, `PwaUpdatePrompt.test.tsx`, `e2e/pwa-offline.spec.ts` |
+| Domaine                    | Vérifications principales                                                                                                                                                                  | Tests                                                                                                                                         |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| Accueil et bibliothèque    | Démo épinglée, chansons importées triées, durée du chart, jauge, suppression confirmée, erreur + Réessayer                                                                                 | `HomePage.test.tsx`, `App.test.tsx`, `LibrarySection.test.tsx`                                                                                |
+| Import audio/paroles/chart | Validation audio décodé, garde-fou de taille/type, chart obligatoire, LRC/SRT bornés, détection de format, filtrage texte/ponctuation, fins SRT stockées, annulation sans écriture, résumé | `ImportPage.test.tsx`, `ImportLrcAssistant.test.tsx`, `src/import/*.test.ts`, `lyricsFilter.test.ts`, `srt.test.ts`, `e2e/import-srt.spec.ts` |
+| Import MIDI                | Pistes non percussives, mélodie présélectionnée, tempos, offset, aperçu, erreurs françaises, conversion                                                                                    | `MidiImportPanel.test.tsx`, `midi.test.ts`                                                                                                    |
+| Réglages                   | Application immédiate (session, Tuner, coque), persistance, bornes 10–50 cents, confirmations, clavier/ARIA                                                                                | `SettingsPage.test.tsx`, `controller.test.ts`, `preferences.test.ts`                                                                          |
+| Onboarding                 | Affichage avant l’accueil, 3 étapes, micro explicite, refus mémorisé, calibration ou manuel, relance                                                                                       | `OnboardingPage.test.tsx`, `interactiveCalibration.test.ts`, `App.test.tsx`                                                                   |
+| Stockage                   | Estimation API et repli sur blobs, tailles lisibles, suppression complète, orphelins, quota français                                                                                       | `StoragePage.test.tsx`, `storageManagement.test.ts`, `songStorage.test.ts`                                                                    |
+| PWA hors-ligne             | Manifeste/icônes, précache explicite, aucun cache runtime ni audio importé, nettoyage anciens caches, E2E                                                                                  | `serviceWorkerSource.test.ts`, `pwaPlugin.test.ts`, `PwaUpdatePrompt.test.tsx`, `e2e/pwa-offline.spec.ts`                                     |
 
 ## Limites et vérifications manuelles restantes
 
@@ -40,3 +40,10 @@ appareil ou d’un navigateur réel et reste non vérifié dans l’environnemen
 7. **Formats audio réels** : le décodage MP3/OGG/WAV repose sur l’`AudioContext` du navigateur.
    Les tests utilisent un décodeur simulé et le WAV de démonstration ; la prise en charge de
    fichiers MP3/OGG particuliers dépend du navigateur.
+
+8. **Import SRT et filtrage** : le parseur SRT et le filtre des paroles sont purement locaux et
+   couverts par des tests unitaires, UI et E2E Chromium (voir
+   [`docs/import-srt-filtrage.md`](import-srt-filtrage.md)). Les formats exotiques (SRT non UTF-8,
+   sous-titres avec styles avancés imbriqués, timestamps télécine ou hours > 999) restent hors
+   périmètre ; le LRC source importé n’est pas réécrit dans le stockage, le filtrage s’appliquant à
+   l’analyse, l’affichage et l’export.

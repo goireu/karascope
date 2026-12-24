@@ -5,6 +5,43 @@ partir de la version 1.0.0 ; aucun tag n’est créé automatiquement par le dé
 
 ## [Non publié] — 2026-12-24
 
+### Import SRT et filtrage des paroles
+
+#### Ajouté
+
+- **Import de paroles SRT** : l’étape 2 de `/import` accepte `.srt` en plus de `.lrc` (sélecteur
+  `accept`, libellés/aide français, validation taille 2 Mo/type, erreurs claires `SRT_INVALID`,
+  `SRT_TOO_LONG`, `LYRICS_FORMAT`). Détection par extension `.lrc`/`.srt` prioritaire, puis par
+  contenu (`-->` SRT ou crochets LRC) pour une extension neutre ; le comportement LRC existant
+  reste intact (`parseLrc`, `parseLrcFile`, métadonnées, offset, mots horodatés).
+- **Parseur SRT robuste** (`src/song/srt.ts`) : numéros de séquence optionnels, timestamps
+  `HH:MM:SS,mmm` et variante point, BOM/CRLF/CR/LF, réglages après la flèche ignorés, texte
+  multi-lignes, entrées vides, fins de fichier sans saut de ligne, chevauchements et tri
+  chronologique stable, fins de cue conservées (`LyricsLine.end`, `lyricsLines` en IndexedDB),
+  conversion en LRC `[mm:ss.mmm]` filtré, erreurs explicites pour fichier vide, aucun cue ou
+  timestamp invalide.
+- **Filtrage des paroles** (`src/song/lyricsFilter.ts`, moteur pur) appliqué aux imports SRT, LRC
+  (lignes et mots), à l’assistant tap-to-sync (collage et export `.lrc`) et au chargement de
+  session : conservation des lettres Unicode (accents, ligatures, alphabets non latins), marques
+  combinantes, chiffres, ponctuation Unicode et espaces normaux ; retrait des emojis et séquences
+  composées (ZWJ, peau, drapeaux, keycaps, sélecteurs de variation), pictogrammes, symboles
+  décoratifs/monétaires/mathématiques, contrôles/invisibles et balises de style (`<i>`,
+  `<font …>`, `{\an8}`) avec décodage préalable des entités HTML ; lignes devenues vides
+  supprimées et espaces normalisés.
+- **Documentation dédiée** : [`docs/import-srt-filtrage.md`](docs/import-srt-filtrage.md) (formats,
+  détection, erreurs, règles exactes de filtrage, limites), section SRT et exemple exécutable dans
+  [`docs/chart-format.md`](docs/chart-format.md), mises à jour README, aide d’import et
+  [`docs/bibliotheque-import-limites.md`](docs/bibliotheque-import-limites.md).
+
+#### Tests et validation
+
+- Tests unitaires exhaustifs du filtre (`lyricsFilter.test.ts`), du parseur SRT (`srt.test.ts`), du
+  filtrage LRC et de l’assistant (`lrc.test.ts`, `lrcSync.test.ts`), de l’import/détection
+  (`import.test.ts`), du chargement session (`songLoader.test.ts`), des parcours UI
+  (`ImportPage.test.tsx`, `ImportLrcAssistant.test.tsx`) et un parcours E2E Chromium
+  (`e2e/import-srt.spec.ts`) couvrant import SRT filtré, erreurs SRT et non-régression LRC.
+- Aucune nouvelle dépendance, aucune requête réseau, interface française et accessible.
+
 ### Évolutions après la v1.0 (#59 à #64), locale et optionnelle
 
 #### Ajouté

@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { parseLrc } from './lrc';
+import { parseSrt } from './srt';
 import { validateChart } from './validation';
 
 const DOC_PATH = resolve(process.cwd(), 'docs', 'chart-format.md');
@@ -47,9 +48,20 @@ describe('documentation des formats chart.json et LRC (#49)', () => {
     expect(parsed[1]?.lines[0]?.words?.[4]?.start).toBe(3.25);
   });
 
+  it('fournit un exemple SRT analysable avec filtrage', () => {
+    const blocks = extractFences('srt');
+    expect(blocks).toHaveLength(1);
+    const parsed = parseSrt(blocks[0] ?? '');
+    expect(parsed.lines).toEqual([
+      { start: 1.25, end: 3.5, text: 'Première ligne filtrée' },
+      { start: 4, end: 6, text: 'Deuxième ligne & suite' },
+    ]);
+  });
+
   it('relie le format depuis le README et documente les erreurs françaises', () => {
     const readme = readFileSync(resolve(process.cwd(), 'README.md'), 'utf8');
     expect(readme).toContain('docs/chart-format.md');
+    expect(readme).toContain('docs/import-srt-filtrage.md');
     expect(DOC).toContain('secondes flottantes');
     expect(DOC).toContain('clé inconnue');
     expect(DOC).toContain('Ligne N');

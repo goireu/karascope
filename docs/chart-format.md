@@ -1,4 +1,4 @@
-# Format des partitions `chart.json` et des paroles LRC
+# Format des partitions `chart.json` et des paroles LRC/SRT
 
 Ce document décrit le contrat de fichiers échangé entre l’import, le stockage local, le moteur
 audio et le couloir de hauteur. Les deux formats sont validés **localement dans le navigateur** :
@@ -248,14 +248,60 @@ fautif :
 | LRC dépassant la durée (+ 0,05 s tolérés) | `Le fichier LRC contient des paroles au-delà de la durée de la chanson (… s pour une durée de … s).` |
 | LRC > 2 Mo                                | `Le fichier « … » dépasse la taille maximale autorisée de 2 Mo.`                                     |
 
+## Fichier SRT (paroles optionnelles à l’import)
+
+L’import de chanson accepte aussi un fichier **SRT** (`.srt`, 2 Mo maximum) à la place du LRC.
+Le parseur `src/song/srt.ts` accepte les numéros de séquence optionnels, les horodatages
+`HH:MM:SS,mmm` ou `HH:MM:SS.mmm`, les réglages après la flèche (ignorés), le texte multi-lignes
+(joint par une espace), les entrées vides, le BOM/CRLF et un fichier sans saut de ligne final. Les
+cues sont triés par début croissant (ordre du fichier conservé à égalité), les chevauchements sont
+acceptés et chaque cue conserve sa fin (`end`) dans le modèle de paroles. Le texte est filtré
+(texte et ponctuation uniquement) puis converti en LRC `[mm:ss.mmm] texte` pour le stockage ; un
+SRT vide, sans cue exploitable, avec un horodatage invalide ou une fin antérieure au début lève une
+erreur explicite.
+
+```srt
+1
+00:00:01,250 --> 00:00:03,500 X1:100
+<i>Première ligne</i> 😀 filtrée
+
+2
+00:00:04.000 --> 00:00:06.000
+Deuxième ligne &amp; suite
+```
+
+### Filtrage des paroles (SRT, LRC et assistant)
+
+Toutes les paroles importées ou collées passent par `src/song/lyricsFilter.ts` : entités HTML
+décodées, balises de style `<i>`, `<font …>`, `{\an8}` retirées en conservant le texte, séquences
+emoji complètes (ZWJ, skin tones, drapeaux, keycaps, sélecteurs de variation), pictogrammes et
+symboles décoratifs/mathématiques/monétaires, contrôles et caractères invisibles supprimés. Sont
+conservés les lettres Unicode (accents, ligatures, alphabets non latins), marques combinantes,
+chiffres, ponctuation Unicode et espaces normaux ; les espaces multiples sont réduits et les
+lignes devenues vides sont retirées. Les règles détaillées et les exemples sont documentés dans
+[`docs/import-srt-filtrage.md`](import-srt-filtrage.md).
+
+| Situation SRT                             | Message (préfixé par `Ligne N : ` si localisé)                   |
+| ----------------------------------------- | ---------------------------------------------------------------- |
+| Fichier vide                              | `Le fichier SRT est vide.`                                       |
+| Aucun cue exploitable                     | `aucun cue exploitable : …`                                      |
+| Horodatage mal formé                      | `horodatage invalide (attendu HH:MM:SS,mmm ou HH:MM:SS.mmm)`     |
+| Fin antérieure ou égale au début          | `la fin du cue doit être strictement postérieure au début`       |
+| SRT dépassant la durée (+ 0,05 s tolérés) | `Le fichier SRT contient des paroles au-delà de la durée …`      |
+| SRT > 2 Mo                                | `Le fichier « … » dépasse la taille maximale autorisée de 2 Mo.` |
+
 ## Validation et tests
 
 - `validateChart(input)` retourne `{ ok: true, value }` ou `{ ok: false, errors }` sans lever
   d’exception ; `assertValidChart(input)` lève `ChartValidationError` avec la liste des chemins.
 - `parseLrc(text)` retourne `{ metadata, lines }` ou lève `LrcParseError` (ligne + extrait).
-- À l’import, `parseChartFile` et `parseLrcFile` ajoutent les contrôles de taille, de durée par
-  rapport à l’audio décodé (tolérance de 0,05 s) et des messages prêts à afficher.
-- Les deux exemples JSON complets et les exemples LRC de ce document sont extraits et validés par
+- `parseSrt(text)` retourne `{ lines }` (avec `end`, texte filtré) ou lève `SrtParseError`.
+- `filterLyricsText`, `filterLyricsLines`, `parseSyncLines` et `exportSyncLrc` appliquent le
+  filtrage texte/ponctuation décrit ci-dessus et dans [`docs/import-srt-filtrage.md`](import-srt-filtrage.md).
+- À l’import, `parseChartFile`, `parseLrcFile`, `parseSrtFile` et `parseLyricsFile` ajoutent les
+  contrôles de taille, de type, de durée par rapport à l’audio décodé (tolérance de 0,05 s) et des
+  messages prêts à afficher.
+- Les deux exemples JSON complets, les exemples LRC et l’exemple SRT de ce document sont extraits et validés par
   [`src/song/chartFormatDocs.test.ts`](../src/song/chartFormatDocs.test.ts), afin que la
   documentation reste exécutable.
 - Un exemple minimal téléchargeable est fourni dans
