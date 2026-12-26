@@ -60,6 +60,9 @@ def build_manifest(
             "minVoicing": config.min_voicing,
             "minDurationMs": config.min_duration_ms,
             "medianFilterMs": config.median_filter_ms,
+            "bridgeGapMs": config.bridge_gap_ms,
+            "gridMs": config.grid_ms,
+            "hysteresisCents": config.hysteresis_cents,
             "includePitchCurve": config.include_pitch_curve,
             "dryRun": config.dry_run,
             "segmentSeconds": config.segment_seconds,
@@ -89,7 +92,7 @@ def planned_steps(status: str = "pending") -> list[dict[str, Any]]:
 def log_options(logger: Any, config: ExtractionConfig) -> None:
     logger.info(
         "Options : backend=%s séparation=%s modèle=%s device=%s cache=%s (dossier %s) "
-        "fmin=%s fmax=%s hop=%.1f ms voisement>=%.2f durée>=%.0f ms",
+        "fmin=%s fmax=%s hop=%.1f ms voisement>=%.2f durée>=%.0f ms grille=%s ms",
         config.backend,
         config.separation,
         config.model,
@@ -101,6 +104,7 @@ def log_options(logger: Any, config: ExtractionConfig) -> None:
         config.hop_ms,
         config.min_voicing,
         config.min_duration_ms,
+        config.grid_ms,
     )
 
 
@@ -195,7 +199,9 @@ def run_extraction(config: ExtractionConfig, logger: Any) -> int:
         min_voicing=config.min_voicing,
         min_note_ms=config.min_duration_ms,
         median_filter_ms=config.median_filter_ms,
-        bridge_gap_ms=default_params.bridge_gap_ms,
+        bridge_gap_ms=config.bridge_gap_ms,
+        grid_ms=config.grid_ms,
+        hysteresis_cents=config.hysteresis_cents,
     )
     quantized = quantize_frames(
         f0_result.frames,

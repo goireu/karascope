@@ -28,6 +28,8 @@ export interface TargetNote {
   end: number;
   /** Hauteur MIDI entière, de 0 à 127 (60 = Do4, 69 = La4 = 440 Hz). */
   midi: number;
+  /** Confiance optionnelle de la note extraite, entre 0 et 1 (ignorée à la lecture). */
+  confidence?: number;
 }
 
 /** Un point de la courbe de fréquence fondamentale d'origine. */

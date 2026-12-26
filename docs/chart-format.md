@@ -40,13 +40,18 @@ Les textes sont nettoyés des espaces de début et de fin (`trim`) lors de la va
 
 ### Notes cibles (`notes[]`)
 
-| Champ   | Type   | Obligatoire | Contrainte                                          |
-| ------- | ------ | ----------- | --------------------------------------------------- |
-| `start` | nombre | oui         | `≥ 0` seconde                                       |
-| `end`   | nombre | oui         | strictement supérieur à `start`, et `≤ duration`    |
-| `midi`  | entier | oui         | entier de `0` à `127` (60 = Do4, 69 = La4 = 440 Hz) |
+| Champ        | Type   | Obligatoire | Contrainte                                          |
+| ------------ | ------ | ----------- | --------------------------------------------------- |
+| `start`      | nombre | oui         | `≥ 0` seconde                                       |
+| `end`        | nombre | oui         | strictement supérieur à `start`, et `≤ duration`    |
+| `midi`       | entier | oui         | entier de `0` à `127` (60 = Do4, 69 = La4 = 440 Hz) |
+| `confidence` | nombre | non         | compris entre `0` et `1` inclus                     |
 
-Deux notes peuvent se chevaucher légèrement ; seul l’ordre de leurs `start` est imposé.
+Deux notes peuvent se chevaucher légèrement ; seul l’ordre de leurs `start` est imposé. Le champ
+optionnel `confidence`, ajouté par la CLI d’extraction (`tools/chart`), indique la confiance
+moyenne de la note ; il est ignoré par la session et reste facultatif pour les partitions
+manuelles ou MIDI. La résolution temporelle et les paramètres de quantification sont reportés
+dans `summary.json` et `manifest.json`, pas dans `chart.json`.
 
 ### Paroles dans la partition (`lyrics[]`)
 

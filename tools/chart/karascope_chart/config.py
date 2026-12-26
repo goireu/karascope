@@ -43,6 +43,9 @@ class ExtractionConfig:
     min_voicing: float = 0.5
     min_duration_ms: float = 80.0
     median_filter_ms: float = 50.0
+    bridge_gap_ms: float = 80.0
+    grid_ms: float = 0.0
+    hysteresis_cents: float = 15.0
     include_pitch_curve: bool = False
     dry_run: bool = False
     log_file: Path | None = None
@@ -106,6 +109,24 @@ def build_parser() -> argparse.ArgumentParser:
         help="fenêtre du filtre médian anti-vibrato en ms (défaut : 50)",
     )
     parser.add_argument(
+        "--bridge-gap-ms",
+        type=float,
+        default=80.0,
+        help="fusion d'un trou court de même hauteur en ms, 0 pour désactiver (défaut : 80)",
+    )
+    parser.add_argument(
+        "--grid-ms",
+        type=float,
+        default=0.0,
+        help="grille de quantification en ms (0 = bornes à mi-trame F0 ; ex. 25 ou 50)",
+    )
+    parser.add_argument(
+        "--hysteresis-cents",
+        type=float,
+        default=15.0,
+        help="hystérésis anti-vibrato autour du demi-ton en cents (défaut : 15)",
+    )
+    parser.add_argument(
         "--include-pitch-curve",
         action="store_true",
         help="inclure la courbe F0 brute dans chart.json (pitchCurve)",
@@ -147,6 +168,9 @@ def parse_args(argv: list[str] | None = None) -> ExtractionConfig:
         min_voicing=namespace.min_voicing,
         min_duration_ms=namespace.min_duration_ms,
         median_filter_ms=namespace.median_filter_ms,
+        bridge_gap_ms=namespace.bridge_gap_ms,
+        grid_ms=namespace.grid_ms,
+        hysteresis_cents=namespace.hysteresis_cents,
         include_pitch_curve=namespace.include_pitch_curve,
         dry_run=namespace.dry_run,
         log_file=namespace.log_file,
@@ -202,6 +226,18 @@ def validate_config(config: ExtractionConfig) -> None:
     if not (0.0 <= config.median_filter_ms <= 1000.0):
         raise ConfigError(
             f"Fenêtre de filtre médian invalide ({config.median_filter_ms} ms) : attendu entre 0 et 1000 ms."
+        )
+    if not (0.0 <= config.bridge_gap_ms <= 1000.0):
+        raise ConfigError(
+            f"Fusion de trou invalide ({config.bridge_gap_ms} ms) : attendu entre 0 et 1000 ms."
+        )
+    if config.grid_ms != 0.0 and not (5.0 <= config.grid_ms <= 1000.0):
+        raise ConfigError(
+            f"Grille de quantification invalide ({config.grid_ms} ms) : 0 (désactivée) ou entre 5 et 1000 ms."
+        )
+    if not (0.0 <= config.hysteresis_cents <= 100.0):
+        raise ConfigError(
+            f"Hystérésis de hauteur invalide ({config.hysteresis_cents} cents) : attendu entre 0 et 100 cents."
         )
     if not (1.0 <= config.segment_seconds <= 120.0):
         raise ConfigError(

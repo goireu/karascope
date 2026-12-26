@@ -140,6 +140,11 @@ const TargetNoteSchema = z
         .int({ error: 'doit être un entier MIDI.' })
         .min(0, { error: 'doit être compris entre 0 et 127.' })
         .max(127, { error: 'doit être compris entre 0 et 127.' }),
+      confidence: z
+        .number({ error: 'doit être un nombre.' })
+        .min(0, { error: 'doit être compris entre 0 et 1.' })
+        .max(1, { error: 'doit être compris entre 0 et 1.' })
+        .optional(),
     },
     { error: 'objet note invalide.' },
   )

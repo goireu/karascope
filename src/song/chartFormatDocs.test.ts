@@ -64,6 +64,7 @@ describe('documentation des formats chart.json et LRC (#49)', () => {
     expect(readme).toContain('docs/import-srt-filtrage.md');
     expect(DOC).toContain('secondes flottantes');
     expect(DOC).toContain('clé inconnue');
+    expect(DOC).toContain('confidence');
     expect(DOC).toContain('Ligne N');
   });
 });

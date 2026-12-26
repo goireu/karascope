@@ -150,9 +150,13 @@ def validate_chart_dict(chart: Any) -> list[str]:
             if not isinstance(note, dict):
                 errors.append(f"{base} : objet note invalide.")
                 continue
-            unknown_note = sorted(set(note) - {"start", "end", "midi"})
+            unknown_note = sorted(set(note) - {"start", "end", "midi", "confidence"})
             if unknown_note:
                 errors.append(f"{base} : clé inconnue : « {', '.join(unknown_note)} ».")
+            if "confidence" in note:
+                confidence = note.get("confidence")
+                if not _is_finite_number(confidence) or not (0.0 <= float(confidence) <= 1.0):
+                    errors.append(f"{base}.confidence : doit être compris entre 0 et 1.")
             start = note.get("start")
             end = note.get("end")
             midi = note.get("midi")
@@ -238,6 +242,11 @@ def build_chart(
                 "start": round(float(note["start"]), 6),
                 "end": round(float(note["end"]), 6),
                 "midi": int(note["midi"]),
+                **(
+                    {"confidence": round(float(note["confidence"]), 4)}
+                    if note.get("confidence") is not None
+                    else {}
+                ),
             }
             for note in notes
         ],
