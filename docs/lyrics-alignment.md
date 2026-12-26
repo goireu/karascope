@@ -216,3 +216,32 @@ python3 tools/chart/extract.py auto-chart audio.wav --out sortie \
 - Les vrais enregistrements chantés, la qualité perçue des frontières de syllabes et les langues
   autres que les règles orthographiques décrites restent à valider humainement ; aucun GPU ni
   aucun réseau n’est utilisé.
+
+## 3. Backend IA local optionnel et repli (#76)
+
+Par défaut, seul l’aligneur déterministe est utilisé. Un point d’extension optionnel permet
+d’appeler un modèle IA local **installé séparément**, sans jamais l’embarquer ni télécharger quoi que
+ce soit. Le contrat complet, les erreurs, la sélection et l’étude comparative des approches
+candidates (MFA, WhisperX, TorchAudio/MMS, aeneas, ONNX local) sont documentés dans
+[`docs/alignment-backends.md`](alignment-backends.md).
+
+```bash
+# Backend par défaut : déterministe
+python3 tools/chart/extract.py auto-chart audio.wav --out sortie --lyrics paroles.lrc
+
+# Backend IA local optionnel : chemin de modèle explicite, hors ligne imposé
+python3 tools/chart/extract.py auto-chart audio.wav --out sortie --lyrics paroles.srt \
+  --alignment-backend local-ai --alignment-model /chemin/vers/modele-local \
+  --alignment-device cpu
+```
+
+- `--alignment-backend deterministic|local-ai`, `--alignment-model <chemin>` et
+  `--alignment-device auto|cpu|gpu|mps` sont validés ; `--alignment-model` exige `local-ai`.
+- Si le backend local est demandé mais indisponible (modèle absent, runtime non installé, device
+  GPU/MPS indisponible) ou si sa sortie est malformée, Karascope **retombe automatiquement** sur
+  `deterministic-dp-v1` avec `fallback: true` et `fallbackReason` dans `chart.json`,
+  `summary.json`, `manifest.json`, les journaux et le rapport. En repli, le moteur affiché est
+  explicitement déterministe, jamais « IA ».
+- Aucune requête réseau, aucun envoi de voix/paroles, aucun poids dans le dépôt ou `dist/`, aucun
+  `onnxruntime-web`. Le faux backend de test couvre succès, sortie malformée, modèle absent, erreur
+  de périphérique et repli.

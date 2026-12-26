@@ -14,7 +14,8 @@ from .errors import ChartToolError
 from .logging_utils import Progress, configure_logging
 from .chart import build_chart, write_chart_json
 from .f0 import extract_f0, write_f0_csv
-from .align import AlignmentOptions, align_lyrics, render_alignment_markdown, summarize_alignment
+from .align import AlignmentOptions, render_alignment_markdown, summarize_alignment
+from .alignment_backend import align_with_backend
 from .lyrics import parse_lyrics_file
 from .quantize import QuantizeParams, format_summary, load_defaults, quantize_frames
 from .separation import purge_cache, result_to_dict, separate_voice
@@ -58,6 +59,9 @@ def build_manifest(
             "alignmentMaxMelismaGapMs": config.alignment_max_melisma_gap_ms,
             "alignmentShortNoteShareMs": config.alignment_short_note_share_ms,
             "alignmentMinNoteConfidence": config.alignment_min_note_confidence,
+            "alignmentBackend": config.alignment_backend,
+            "alignmentModel": str(config.alignment_model) if config.alignment_model else None,
+            "alignmentDevice": config.alignment_device,
             "title": config.title,
             "artist": config.artist,
             "id": config.song_id,
@@ -108,7 +112,7 @@ def planned_steps(status: str = "pending") -> list[dict[str, Any]]:
 def log_options(logger: Any, config: ExtractionConfig) -> None:
     logger.info("Commande : %s", config.command)
     logger.info(
-        "Entrée et options : audio=%s sortie=%s titre=%s artiste=%s id=%s paroles=%s langue=%s alignement=%s",
+        "Entrée et options : audio=%s sortie=%s titre=%s artiste=%s id=%s paroles=%s langue=%s alignement=%s backend=%s device=%s",
         config.audio,
         config.out,
         config.title or "(défaut)",
@@ -117,6 +121,8 @@ def log_options(logger: Any, config: ExtractionConfig) -> None:
         config.lyrics or "(aucune)",
         config.lyrics_language,
         "activé" if config.alignment_enabled else "désactivé",
+        config.alignment_backend,
+        config.alignment_device,
     )
     logger.info(
         "Options : backend=%s séparation=%s modèle=%s device=%s cache=%s (dossier %s) "
@@ -379,11 +385,16 @@ def run_extraction(config: ExtractionConfig, logger: Any) -> int:
             short_note_share_seconds=config.alignment_short_note_share_ms / 1000.0,
             min_note_confidence=config.alignment_min_note_confidence,
         )
-        alignment_result = align_lyrics(
+        alignment_result = align_with_backend(
             lyrics,
             quantized.notes,
             duration=info.duration,
             options=alignment_options,
+            backend_name=config.alignment_backend,
+            model_path=config.alignment_model,
+            device=config.alignment_device,
+            audio_path=config.audio,
+            logger=logger,
         )
         alignment = alignment_result.alignment
         alignment_diagnostics = alignment_result.diagnostics

@@ -10,6 +10,7 @@ from pathlib import Path
 
 from . import TOOL_NAME, __version__
 from .errors import ConfigError
+from .alignment_backend import ALIGNMENT_BACKENDS, ALIGNMENT_DEVICES
 from .syllabify import SUPPORTED_LANGUAGES
 
 BACKENDS = ("auto", "crepe", "pyin")
@@ -48,6 +49,9 @@ class ExtractionConfig:
     alignment_max_melisma_gap_ms: float = 200.0
     alignment_short_note_share_ms: float = 250.0
     alignment_min_note_confidence: float = 0.05
+    alignment_backend: str = "deterministic"
+    alignment_model: Path | None = None
+    alignment_device: str = "auto"
     title: str | None = None
     artist: str | None = None
     credits: str | None = None
@@ -149,6 +153,24 @@ def build_parser(mode: str | None = None) -> argparse.ArgumentParser:
         default=0.05,
         help="confiance minimale d'une note pour l'alignement, 0 à 1 (défaut : 0.05)",
     )
+    parser.add_argument(
+        "--alignment-backend",
+        choices=ALIGNMENT_BACKENDS,
+        default="deterministic",
+        help="backend d'alignement : deterministic (défaut) ou local-ai (modèle local explicite, repli auto)",
+    )
+    parser.add_argument(
+        "--alignment-model",
+        type=Path,
+        default=None,
+        help="chemin explicite d'un modèle IA local déjà installé (local-ai uniquement ; aucun téléchargement)",
+    )
+    parser.add_argument(
+        "--alignment-device",
+        choices=ALIGNMENT_DEVICES,
+        default="auto",
+        help="périphérique du backend IA local : auto, cpu, gpu ou mps (défaut : auto)",
+    )
     parser.add_argument("--title", default=None, help="titre de la partition (défaut : nom du fichier)")
     parser.add_argument("--artist", default=None, help="artiste de la partition")
     parser.add_argument("--credits", default=None, help="crédits/droits inscrits dans la partition")
@@ -236,6 +258,9 @@ def parse_args(argv: list[str] | None = None) -> ExtractionConfig:
         alignment_max_melisma_gap_ms=namespace.alignment_max_melisma_gap_ms,
         alignment_short_note_share_ms=namespace.alignment_short_note_share_ms,
         alignment_min_note_confidence=namespace.alignment_min_note_confidence,
+        alignment_backend=namespace.alignment_backend,
+        alignment_model=namespace.alignment_model,
+        alignment_device=namespace.alignment_device,
         title=namespace.title,
         artist=namespace.artist,
         credits=namespace.credits,
@@ -304,6 +329,20 @@ def validate_config(config: ExtractionConfig) -> None:
     if not (0.0 <= config.alignment_min_note_confidence <= 1.0):
         raise ConfigError(
             f"Confiance minimale de note invalide ({config.alignment_min_note_confidence}) : attendu entre 0 et 1."
+        )
+    if config.alignment_backend not in ALIGNMENT_BACKENDS:
+        raise ConfigError(
+            f"Backend d'alignement inconnu : {config.alignment_backend!r} "
+            f"(attendu : {', '.join(ALIGNMENT_BACKENDS)})."
+        )
+    if config.alignment_device not in ALIGNMENT_DEVICES:
+        raise ConfigError(
+            f"Périphérique d'alignement inconnu : {config.alignment_device!r} "
+            f"(attendu : {', '.join(ALIGNMENT_DEVICES)})."
+        )
+    if config.alignment_model is not None and config.alignment_backend != "local-ai":
+        raise ConfigError(
+            "--alignment-model n'est accepté qu'avec --alignment-backend local-ai."
         )
     if config.separation == "provided":
         if config.stem is None:
