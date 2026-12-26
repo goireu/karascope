@@ -11,7 +11,7 @@ from pathlib import Path
 from support import run_cli, sine_samples, write_wav
 
 from karascope_chart.audio import hz_to_cents_error
-from karascope_chart.f0 import extract_f0, read_f0_csv, write_f0_csv
+from karascope_chart.f0 import extract_f0, read_f0_csv, resolve_backend, write_f0_csv
 from karascope_chart.f0_report import compare_backends, render_comparison_markdown
 
 
@@ -130,6 +130,121 @@ class F0Tests(unittest.TestCase):
                             self.assertTrue(frame.hz == 0.0 or frame.confidence < 0.3)
                             self.assertLessEqual(frame.confidence, 0.3)
 
+    def test_default_hop_25ms_produces_exact_timestamps_and_centered_frames(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            audio = root / "sine.wav"
+            write_wav(audio, sine_samples(440, 2.0))
+            for backend in ("crepe", "pyin"):
+                with self.subTest(backend=backend):
+                    result = extract_f0(audio, backend=backend, fmin=65.0, fmax=1200.0, hop_ms=25.0)
+                    self.assertEqual(result.hop_ms, 25.0)
+                    self.assertEqual(result.frame_size, 1024)
+                    self.assertEqual(len(result.frames), 80)
+                    times = [frame.t for frame in result.frames]
+                    self.assertEqual(times[0], 0.0)
+                    self.assertAlmostEqual(times[-1], 1.975, places=6)
+                    self.assertEqual(len(times), len(set(times)))
+                    for index, value in enumerate(times):
+                        self.assertAlmostEqual(value, index * 0.025, delta=1e-6)
+                    csv_path = root / f"sine-{backend}-25.csv"
+                    write_f0_csv(csv_path, result.frames)
+                    lines = csv_path.read_text(encoding="utf-8").splitlines()
+                    self.assertEqual(lines[0], "t,hz,confiance")
+                    self.assertEqual(len(lines), 81)
+                    self.assertIn("0.025000", lines[2])
+                    self.assertNotIn("nan", csv_path.read_text(encoding="utf-8").lower())
+                    self.assertNotIn("inf", csv_path.read_text(encoding="utf-8").lower())
+
+    def test_sine_220_440_880_accuracy_at_25ms_for_both_reference_engines(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for frequency in (220.0, 440.0, 880.0):
+                with self.subTest(frequency=frequency):
+                    audio = root / f"sinus-{int(frequency)}.wav"
+                    write_wav(audio, sine_samples(frequency, 2.0))
+                    for backend in ("crepe", "pyin"):
+                        with self.subTest(backend=backend):
+                            result = extract_f0(
+                                audio, backend=backend, fmin=65.0, fmax=1200.0, hop_ms=25.0
+                            )
+                            voiced = [
+                                frame
+                                for frame in result.frames
+                                if frame.hz > 0.0 and frame.confidence >= 0.5
+                            ]
+                            self.assertEqual(len(voiced), 80)
+                            errors = [
+                                abs(hz_to_cents_error(frame.hz, frequency)) for frame in voiced
+                            ]
+                            self.assertLess(max(errors), 25.0)
+                            self.assertLess(sum(errors) / len(errors), 10.0)
+
+    def test_glissando_and_vibrato_are_tracked_at_25ms(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for backend in ("crepe", "pyin"):
+                with self.subTest(backend=backend):
+                    result, frames = self._extract_at_25ms(glissando(2.0, 200.0, 400.0), backend, root, "gliss25")
+                    voiced = [frame for frame in frames if frame.hz > 0 and frame.confidence >= 0.5]
+                    self.assertEqual(len(result.frames), 80)
+                    self.assertEqual(len(voiced), 80)
+                    errors = [
+                        abs(hz_to_cents_error(frame.hz, 200.0 + 100.0 * frame.t)) for frame in voiced
+                    ]
+                    self.assertLess(max(errors), 25.0)
+                    _, vib_frames = self._extract_at_25ms(vibrato(2.0), backend, root, "vib25")
+                    vib_voiced = [
+                        frame for frame in vib_frames if frame.hz > 0 and frame.confidence >= 0.5
+                    ]
+                    self.assertEqual(len(vib_voiced), 80)
+                    expected = lambda t: 440.0 * 2.0 ** (
+                        (50.0 * math.sin(2.0 * math.pi * 5.5 * t)) / 1200.0
+                    )
+                    errors = [
+                        abs(hz_to_cents_error(frame.hz, expected(frame.t))) for frame in vib_voiced
+                    ]
+                    self.assertLess(max(errors), 25.0)
+
+    def _extract_at_25ms(self, samples: array, backend: str, tmp: Path, name: str):
+        audio = tmp / f"{name}.wav"
+        write_wav(audio, samples)
+        result = extract_f0(audio, backend=backend, fmin=65.0, fmax=1200.0, hop_ms=25.0)
+        csv_path = tmp / f"{name}-{backend}.csv"
+        write_f0_csv(csv_path, result.frames)
+        return result, read_f0_csv(csv_path)
+
+    def test_real_backend_adapters_are_selected_only_when_available(self) -> None:
+        import logging
+        from unittest import mock
+
+        stream = []
+
+        class _Handler(logging.Handler):
+            def emit(self, record: logging.LogRecord) -> None:
+                stream.append(record.getMessage())
+
+        logger = logging.getLogger("karascope-chart-f0-test")
+        logger.setLevel(logging.DEBUG)
+        handler = _Handler()
+        logger.addHandler(handler)
+        try:
+            with mock.patch("karascope_chart.f0._real_torchcrepe_available", return_value=True):
+                self.assertEqual(resolve_backend("crepe", logger=logger), ("crepe", "torchcrepe"))
+                self.assertEqual(resolve_backend("auto", logger=logger), ("crepe", "torchcrepe"))
+            with mock.patch("karascope_chart.f0._real_torchcrepe_available", return_value=False):
+                self.assertEqual(
+                    resolve_backend("crepe", logger=logger), ("crepe", "crepe-reference")
+                )
+            with mock.patch("karascope_chart.f0._real_librosa_available", return_value=True):
+                self.assertEqual(resolve_backend("pyin", logger=logger), ("pyin", "librosa.pyin"))
+            with mock.patch("karascope_chart.f0._real_librosa_available", return_value=False):
+                self.assertEqual(resolve_backend("pyin", logger=logger), ("pyin", "pyin-reference"))
+            self.assertTrue(any("torchcrepe indisponible" in message for message in stream))
+            self.assertTrue(any("librosa indisponible" in message for message in stream))
+        finally:
+            logger.removeHandler(handler)
+
     def test_cli_selects_backend_and_writes_f0(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -166,9 +281,11 @@ class F0Tests(unittest.TestCase):
             sine = by_key[("sinus-440", backend)]
             self.assertIsNotNone(sine["medianErrorCents"])
             self.assertLess(sine["medianErrorCents"], 25.0)
-            self.assertAlmostEqual(sine["medianStepMs"], 10.0, delta=0.5)
+            self.assertAlmostEqual(sine["medianStepMs"], 25.0, delta=0.5)
             self.assertGreater(sine["coverage"], 0.9)
             self.assertIsNotNone(sine["elapsedSeconds"])
+            for fixture_id in ("sinus-220", "sinus-440", "sinus-880"):
+                self.assertLess(by_key[(fixture_id, backend)]["maxErrorCents"], 25.0)
             noise = by_key[("bruit-blanc", backend)]
             self.assertEqual(noise["voicedFrames"], 0)
         markdown = render_comparison_markdown(report)

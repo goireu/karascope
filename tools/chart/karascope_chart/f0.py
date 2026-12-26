@@ -26,6 +26,7 @@ from .fft import fft, ifft
 
 TARGET_SAMPLE_RATE = 16000
 DEFAULT_FRAME_SIZE = 1024
+DEFAULT_HOP_MS = 25.0
 
 
 @dataclass(frozen=True)
@@ -431,7 +432,7 @@ def write_f0_csv(path: Path, frames: list[F0Frame]) -> None:
                 raise BackendError("Valeur F0 non finie détectée ; écriture refusée.")
             writer.writerow(
                 [
-                    f"{frame.t:.3f}",
+                    f"{frame.t:.6f}",
                     f"{max(0.0, frame.hz):.3f}",
                     f"{max(0.0, min(1.0, frame.confidence)):.4f}",
                 ]

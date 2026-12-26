@@ -20,8 +20,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--markdown", type=Path, default=None, help="rapport Markdown à écrire")
     parser.add_argument("--json", type=Path, default=None, help="données JSON à écrire")
     parser.add_argument("--min-voicing", type=float, default=0.5)
+    parser.add_argument("--hop-ms", type=float, default=25.0, help="pas F0 en ms (défaut : 25)")
     args = parser.parse_args(argv)
-    report = compare_backends(min_voicing=args.min_voicing)
+    report = compare_backends(min_voicing=args.min_voicing, hop_ms=args.hop_ms)
     if args.json:
         args.json.parent.mkdir(parents=True, exist_ok=True)
         args.json.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")

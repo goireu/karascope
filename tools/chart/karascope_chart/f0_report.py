@@ -69,10 +69,24 @@ def default_fixtures() -> list[dict[str, Any]]:
 
     return [
         {
+            "id": "sinus-220",
+            "description": "Sinus pur 220 Hz, 2 s",
+            "samples": _sine(220.0, 2.0),
+            "truth": lambda t: 220.0,
+            "voiced_expected": True,
+        },
+        {
             "id": "sinus-440",
             "description": "Sinus pur 440 Hz, 2 s",
             "samples": _sine(440.0, 2.0),
             "truth": lambda t: 440.0,
+            "voiced_expected": True,
+        },
+        {
+            "id": "sinus-880",
+            "description": "Sinus pur 880 Hz, 2 s",
+            "samples": _sine(880.0, 2.0),
+            "truth": lambda t: 880.0,
             "voiced_expected": True,
         },
         {
@@ -112,6 +126,7 @@ def evaluate_fixture_backend(
     *,
     workdir: Path,
     min_voicing: float = 0.5,
+    hop_ms: float = 25.0,
 ) -> dict[str, Any]:
     audio_path = workdir / f"{fixture['id']}.wav"
     _write_wav(audio_path, fixture["samples"])
@@ -120,7 +135,7 @@ def evaluate_fixture_backend(
         backend=backend,
         fmin=65.0,
         fmax=1200.0,
-        hop_ms=10.0,
+        hop_ms=hop_ms,
     )
     csv_path = workdir / f"{fixture['id']}-{backend}.csv"
     write_f0_csv(csv_path, result.frames)
@@ -147,6 +162,8 @@ def evaluate_fixture_backend(
         "medianErrorCents": statistics.median(errors) if errors else None,
         "maxErrorCents": max(errors) if errors else None,
         "medianStepMs": median_step_ms,
+        "hopMs": hop_ms,
+        "frameSize": result.frame_size,
         "elapsedSeconds": result.elapsed_seconds,
     }
 
@@ -167,6 +184,7 @@ def compare_backends(
     *,
     backends: tuple[str, ...] = ("crepe", "pyin"),
     min_voicing: float = 0.5,
+    hop_ms: float = 25.0,
 ) -> dict[str, Any]:
     rows: list[dict[str, Any]] = []
     with tempfile.TemporaryDirectory(prefix="karascope-f0-report-") as tmp:
@@ -174,11 +192,18 @@ def compare_backends(
         for fixture in default_fixtures():
             for backend in backends:
                 rows.append(
-                    evaluate_fixture_backend(fixture, backend, workdir=workdir, min_voicing=min_voicing)
+                    evaluate_fixture_backend(
+                        fixture,
+                        backend,
+                        workdir=workdir,
+                        min_voicing=min_voicing,
+                        hop_ms=hop_ms,
+                    )
                 )
     return {
         "schemaVersion": 1,
         "minVoicing": min_voicing,
+        "hopMs": hop_ms,
         "fixtures": [
             {
                 "id": fixture["id"],
@@ -197,7 +222,10 @@ def render_comparison_markdown(report: dict[str, Any]) -> str:
         "# Comparaison des backends F0 CREPE et pYIN (#54)",
         "",
         "Rapport **versionné** généré par `python3 tools/chart/compare_f0.py` sur des signaux",
-        "synthétiques déterministes (16 kHz, pas de 10 ms, seuil de voisement 0,5).",
+        f"synthétiques déterministes (16 kHz, pas de {report.get('hopMs', 25):g} ms, seuil de voisement {report.get('minVoicing', 0.5):g}).",
+        "",
+        "Fenêtre d'analyse : 1024 échantillons à 16 kHz (64 ms), trames centrées, recouvrement "
+        "de 61 % au pas de 25 ms (400 échantillons).",
         "",
         "## Environnement et honnêteté de mesure",
         "",
@@ -243,8 +271,9 @@ def render_comparison_markdown(report: dict[str, Any]) -> str:
             "",
             "## Lecture",
             "",
-            "- Sur sinus, glissando et vibrato synthétiques, les deux moteurs de référence restent sous",
-            "  le seuil de 25 cents sur les trames voisées et suivent le pas de 10 ms.",
+            "- Sur les sinus 220/440/880 Hz, le glissando et le vibrato synthétiques, les deux moteurs",
+            "  de référence restent sous le seuil de 25 cents sur les trames voisées et suivent le pas",
+            "  configuré (25 ms par défaut).",
             "- Le silence et le bruit blanc produisent `hz = 0` et une confiance faible, sans NaN.",
             "- `pyin-reference` coûte environ deux fois plus cher que `crepe-reference` (deux FFT par",
             "  trame contre une seule) mais ne dépend d’aucun paquet ; les vrais backends ajoutent le",

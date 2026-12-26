@@ -39,7 +39,7 @@ class ExtractionConfig:
     purge_cache: bool = False
     fmin: float = 65.0
     fmax: float = 1200.0
-    hop_ms: float = 10.0
+    hop_ms: float = 25.0
     min_voicing: float = 0.5
     min_duration_ms: float = 80.0
     median_filter_ms: float = 50.0
@@ -96,7 +96,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--purge-cache", action="store_true", help="purge le cache des stems avant de traiter")
     parser.add_argument("--fmin", type=float, default=65.0, help="fréquence minimale F0 en Hz (défaut : 65)")
     parser.add_argument("--fmax", type=float, default=1200.0, help="fréquence maximale F0 en Hz (défaut : 1200)")
-    parser.add_argument("--hop-ms", type=float, default=10.0, help="pas d'analyse F0 en ms (défaut : 10)")
+    parser.add_argument("--hop-ms", type=float, default=25.0, help="pas d'analyse F0 en ms, 10 à 100 (défaut : 25)")
     parser.add_argument("--min-voicing", type=float, default=0.5, help="seuil de confiance de voisement [0, 1] (défaut : 0.5)")
     parser.add_argument("--min-duration-ms", type=float, default=80.0, help="durée minimale d'une note en ms (défaut : 80)")
     parser.add_argument(
@@ -191,8 +191,8 @@ def validate_config(config: ExtractionConfig) -> None:
         )
     if config.fmax > 8000:
         raise ConfigError(f"Borne fmax trop élevée ({config.fmax} Hz) : 8000 Hz maximum.")
-    if not (2.0 <= config.hop_ms <= 100.0):
-        raise ConfigError(f"Pas d'analyse invalide ({config.hop_ms} ms) : attendu entre 2 et 100 ms.")
+    if not (10.0 <= config.hop_ms <= 100.0):
+        raise ConfigError(f"Pas d'analyse invalide ({config.hop_ms} ms) : attendu entre 10 et 100 ms.")
     if not (0.0 <= config.min_voicing <= 1.0):
         raise ConfigError(f"Seuil de voisement invalide ({config.min_voicing}) : attendu entre 0 et 1.")
     if not (10.0 <= config.min_duration_ms <= 2000.0):

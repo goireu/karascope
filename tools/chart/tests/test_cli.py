@@ -127,6 +127,7 @@ class CliSkeletonTests(unittest.TestCase):
             manifest = json.loads((root / "out" / "manifest.json").read_text(encoding="utf-8"))
             self.assertEqual(manifest["options"]["backend"], "pyin")
             self.assertEqual(manifest["options"]["device"], "gpu")
+            self.assertEqual(manifest["options"]["hopMs"], 25.0)
             self.assertFalse(manifest["options"]["useCache"])
             self.assertTrue(all(step["status"] == "planned" for step in manifest["steps"]))
 
@@ -136,6 +137,10 @@ class CliSkeletonTests(unittest.TestCase):
             (["--device", "tpu"], "invalid choice"),
             (["--separation", "miracle"], "invalid choice"),
             (["--fmin", "1200", "--fmax", "65"], "Bornes F0 invalides"),
+            (["--hop-ms", "5"], "entre 10 et 100 ms"),
+            (["--hop-ms", "150"], "entre 10 et 100 ms"),
+            (["--median-filter-ms", "-1"], "filtre médian invalide"),
+            (["--fmax", "9000"], "Borne fmax trop élevée"),
             (["--min-voicing", "1.5"], "Seuil de voisement invalide"),
             (["--separation", "provided"], "--stem"),
         ]
