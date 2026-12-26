@@ -14,7 +14,8 @@ from .errors import ChartToolError
 from .logging_utils import Progress, configure_logging
 from .chart import build_chart, write_chart_json
 from .f0 import extract_f0, write_f0_csv
-from .lrc import parse_lrc_file
+from .align import AlignmentOptions, align_lyrics, render_alignment_markdown, summarize_alignment
+from .lyrics import parse_lyrics_file
 from .quantize import QuantizeParams, format_summary, load_defaults, quantize_frames
 from .separation import purge_cache, result_to_dict, separate_voice
 
@@ -51,6 +52,12 @@ def build_manifest(
         },
         "options": {
             "lyrics": str(config.lyrics) if config.lyrics else None,
+            "lyricsLanguage": config.lyrics_language,
+            "alignmentEnabled": config.alignment_enabled,
+            "alignmentToleranceMs": config.alignment_tolerance_ms,
+            "alignmentMaxMelismaGapMs": config.alignment_max_melisma_gap_ms,
+            "alignmentShortNoteShareMs": config.alignment_short_note_share_ms,
+            "alignmentMinNoteConfidence": config.alignment_min_note_confidence,
             "title": config.title,
             "artist": config.artist,
             "id": config.song_id,
@@ -101,13 +108,15 @@ def planned_steps(status: str = "pending") -> list[dict[str, Any]]:
 def log_options(logger: Any, config: ExtractionConfig) -> None:
     logger.info("Commande : %s", config.command)
     logger.info(
-        "Entrée et options : audio=%s sortie=%s titre=%s artiste=%s id=%s paroles=%s",
+        "Entrée et options : audio=%s sortie=%s titre=%s artiste=%s id=%s paroles=%s langue=%s alignement=%s",
         config.audio,
         config.out,
         config.title or "(défaut)",
         config.artist or "(aucun)",
         config.song_id or "(défaut)",
         config.lyrics or "(aucune)",
+        config.lyrics_language,
+        "activé" if config.alignment_enabled else "désactivé",
     )
     logger.info(
         "Options : backend=%s séparation=%s modèle=%s device=%s cache=%s (dossier %s) "
@@ -141,6 +150,8 @@ def render_run_report(
     summary_path: Path,
     manifest_path: Path,
     report_path: Path,
+    alignment: dict[str, Any] | None = None,
+    alignment_diagnostics: dict[str, Any] | None = None,
 ) -> str:
     separation_engine = separation.engine
     fallback_lines: list[str] = []
@@ -218,6 +229,8 @@ def render_run_report(
     ]
     if getattr(separation, "stems", None):
         lines.append("- Stems : " + ", ".join(f"`{name}`=`{path}`" for name, path in separation.stems.items()))
+    if alignment is not None:
+        lines.extend(["", render_alignment_markdown(alignment, alignment_diagnostics)])
     lines.extend(
         [
             "",
@@ -352,7 +365,35 @@ def run_extraction(config: ExtractionConfig, logger: Any) -> int:
     )
 
     progress.step(4, PLANNED_STEPS[3][1])
-    lyrics = parse_lrc_file(config.lyrics) if config.lyrics is not None else None
+    lyrics = None
+    lyrics_format = None
+    if config.lyrics is not None:
+        lyrics, lyrics_format = parse_lyrics_file(config.lyrics)
+    alignment = None
+    alignment_diagnostics = None
+    if lyrics is not None and config.alignment_enabled:
+        alignment_options = AlignmentOptions(
+            language=config.lyrics_language,
+            line_tolerance_seconds=config.alignment_tolerance_ms / 1000.0,
+            max_melisma_gap_seconds=config.alignment_max_melisma_gap_ms / 1000.0,
+            short_note_share_seconds=config.alignment_short_note_share_ms / 1000.0,
+            min_note_confidence=config.alignment_min_note_confidence,
+        )
+        alignment_result = align_lyrics(
+            lyrics,
+            quantized.notes,
+            duration=info.duration,
+            options=alignment_options,
+        )
+        alignment = alignment_result.alignment
+        alignment_diagnostics = alignment_result.diagnostics
+        logger.info(
+            "Alignement syllabique : %d ligne(s), %d syllabe(s), %d mélisme(s), moteur=%s",
+            len(alignment["lines"]),
+            alignment_diagnostics.get("syllableCount", 0),
+            alignment_diagnostics.get("melismaCount", 0),
+            alignment.get("engine"),
+        )
     chart = build_chart(
         audio_path=config.audio,
         duration=info.duration,
@@ -363,11 +404,13 @@ def run_extraction(config: ExtractionConfig, logger: Any) -> int:
         song_id=config.song_id,
         lyrics=lyrics,
         pitch_curve=quantized.pitch_curve,
+        alignment=alignment,
     )
     chart_path = config.out / "chart.json"
     write_chart_json(chart_path, chart)
     summary_path = config.out / "summary.json"
     summary = dict(quantized.summary)
+    alignment_summary = summarize_alignment(alignment) if alignment is not None else None
     summary.update(
         {
             "chart": str(chart_path),
@@ -377,6 +420,22 @@ def run_extraction(config: ExtractionConfig, logger: Any) -> int:
             "separationEngine": separation.engine,
             "defaultsVersion": defaults_version,
             "lyricsLines": len(lyrics) if lyrics is not None else 0,
+            "lyricsFormat": lyrics_format,
+            "alignmentEnabled": bool(alignment is not None),
+            "alignment": (
+                {
+                    "engine": alignment.get("engine"),
+                    "backend": alignment.get("backend"),
+                    "fallback": bool(alignment.get("fallback")),
+                    "fallbackReason": alignment.get("fallbackReason"),
+                    "summary": alignment_summary,
+                    "assignedNotes": alignment_diagnostics.get("assignedNotes", 0),
+                    "unassignedNotes": alignment_diagnostics.get("noteIndicesUnassigned", []),
+                    "warnings": alignment_diagnostics.get("warnings", []),
+                }
+                if alignment is not None and alignment_diagnostics is not None
+                else None
+            ),
         }
     )
     write_json(summary_path, summary)
@@ -395,6 +454,8 @@ def run_extraction(config: ExtractionConfig, logger: Any) -> int:
         summary_path=summary_path,
         manifest_path=manifest_path,
         report_path=report_path,
+        alignment=alignment,
+        alignment_diagnostics=alignment_diagnostics,
     )
     report_path.write_text(report_text, encoding="utf-8")
     summary_line = format_summary(quantized.summary)
@@ -431,6 +492,10 @@ def run_extraction(config: ExtractionConfig, logger: Any) -> int:
             "manifest": str(manifest_path),
             "notesCount": len(quantized.notes),
             "pitchCurveIncluded": quantized.pitch_curve is not None,
+            "alignmentEnabled": alignment is not None,
+            "alignmentEngine": alignment.get("engine") if alignment is not None else None,
+            "alignmentBackend": alignment.get("backend") if alignment is not None else None,
+            "alignmentFallback": bool(alignment.get("fallback")) if alignment is not None else False,
             "validatedBy": "karascope-chart/validation-schema-1",
         },
     }
@@ -455,6 +520,7 @@ def run_extraction(config: ExtractionConfig, logger: Any) -> int:
             "separation": result_to_dict(separation),
             "f0": f0_details,
             "quantization": summary,
+            "alignment": summary.get("alignment"),
             "summary": summary_line,
         },
     )

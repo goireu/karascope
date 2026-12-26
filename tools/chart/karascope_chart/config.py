@@ -10,6 +10,7 @@ from pathlib import Path
 
 from . import TOOL_NAME, __version__
 from .errors import ConfigError
+from .syllabify import SUPPORTED_LANGUAGES
 
 BACKENDS = ("auto", "crepe", "pyin")
 SEPARATIONS = ("auto", "demucs", "simulated", "provided", "none")
@@ -41,6 +42,12 @@ class ExtractionConfig:
     out: Path
     command: str = "auto-chart"
     lyrics: Path | None = None
+    lyrics_language: str = "auto"
+    alignment_enabled: bool = True
+    alignment_tolerance_ms: float = 150.0
+    alignment_max_melisma_gap_ms: float = 200.0
+    alignment_short_note_share_ms: float = 250.0
+    alignment_min_note_confidence: float = 0.05
     title: str | None = None
     artist: str | None = None
     credits: str | None = None
@@ -99,7 +106,49 @@ def build_parser(mode: str | None = None) -> argparse.ArgumentParser:
         action="store_true",
         help="alias explicite de la commande auto-chart (le pipeline complet est déjà le comportement par défaut)",
     )
-    parser.add_argument("--lyrics", type=Path, default=None, help="fichier LRC optionnel (lignes horodatées)")
+    parser.add_argument("--lyrics", type=Path, default=None, help="fichier LRC ou SRT optionnel (lignes horodatées)")
+    parser.add_argument(
+        "--language",
+        choices=SUPPORTED_LANGUAGES,
+        default="auto",
+        help="langue de syllabisation des paroles (auto, fr, en, es, it, ja, zh, ar ; défaut : auto)",
+    )
+    parser.add_argument(
+        "--no-alignment",
+        dest="alignment_enabled",
+        action="store_false",
+        help="désactive l'alignement syllabique même si --lyrics est fourni",
+    )
+    parser.add_argument(
+        "--alignment",
+        dest="alignment_enabled",
+        action="store_true",
+        help="active l'alignement syllabique quand --lyrics est fourni (comportement par défaut)",
+    )
+    parser.add_argument(
+        "--alignment-tolerance-ms",
+        type=float,
+        default=150.0,
+        help="tolérance autour des fenêtres de lignes LRC/SRT en ms, 0 à 1000 (défaut : 150)",
+    )
+    parser.add_argument(
+        "--alignment-max-melisma-gap-ms",
+        type=float,
+        default=200.0,
+        help="coupure de silence maximale à l'intérieur d'un mélisme en ms (défaut : 200)",
+    )
+    parser.add_argument(
+        "--alignment-short-note-share-ms",
+        type=float,
+        default=250.0,
+        help="durée maximale d'une note partageable entre syllabes consécutives en ms (défaut : 250)",
+    )
+    parser.add_argument(
+        "--alignment-min-note-confidence",
+        type=float,
+        default=0.05,
+        help="confiance minimale d'une note pour l'alignement, 0 à 1 (défaut : 0.05)",
+    )
     parser.add_argument("--title", default=None, help="titre de la partition (défaut : nom du fichier)")
     parser.add_argument("--artist", default=None, help="artiste de la partition")
     parser.add_argument("--credits", default=None, help="crédits/droits inscrits dans la partition")
@@ -181,6 +230,12 @@ def parse_args(argv: list[str] | None = None) -> ExtractionConfig:
         out=namespace.out,
         command="auto-chart",
         lyrics=namespace.lyrics,
+        lyrics_language=namespace.language,
+        alignment_enabled=namespace.alignment_enabled,
+        alignment_tolerance_ms=namespace.alignment_tolerance_ms,
+        alignment_max_melisma_gap_ms=namespace.alignment_max_melisma_gap_ms,
+        alignment_short_note_share_ms=namespace.alignment_short_note_share_ms,
+        alignment_min_note_confidence=namespace.alignment_min_note_confidence,
         title=namespace.title,
         artist=namespace.artist,
         credits=namespace.credits,
@@ -228,7 +283,28 @@ def validate_config(config: ExtractionConfig) -> None:
     if not config.audio.is_file():
         raise ConfigError(f"Le chemin audio n'est pas un fichier : {config.audio}")
     if config.lyrics is not None and not config.lyrics.is_file():
-        raise ConfigError(f"Fichier de paroles LRC introuvable : {config.lyrics}")
+        raise ConfigError(f"Fichier de paroles (LRC/SRT) introuvable : {config.lyrics}")
+    if config.lyrics_language not in SUPPORTED_LANGUAGES:
+        raise ConfigError(
+            f"Langue de syllabisation inconnue : {config.lyrics_language!r} "
+            f"(attendu : {', '.join(SUPPORTED_LANGUAGES)})."
+        )
+    if not (0.0 <= config.alignment_tolerance_ms <= 1000.0):
+        raise ConfigError(
+            f"Tolérance d'alignement invalide ({config.alignment_tolerance_ms} ms) : attendu entre 0 et 1000 ms."
+        )
+    if not (0.0 <= config.alignment_max_melisma_gap_ms <= 2000.0):
+        raise ConfigError(
+            f"Coupure de silence de mélisme invalide ({config.alignment_max_melisma_gap_ms} ms) : attendu entre 0 et 2000 ms."
+        )
+    if not (0.0 <= config.alignment_short_note_share_ms <= 1000.0):
+        raise ConfigError(
+            f"Seuil de note courte invalide ({config.alignment_short_note_share_ms} ms) : attendu entre 0 et 1000 ms."
+        )
+    if not (0.0 <= config.alignment_min_note_confidence <= 1.0):
+        raise ConfigError(
+            f"Confiance minimale de note invalide ({config.alignment_min_note_confidence}) : attendu entre 0 et 1."
+        )
     if config.separation == "provided":
         if config.stem is None:
             raise ConfigError("--separation provided exige --stem <fichier.wav>.")

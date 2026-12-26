@@ -106,3 +106,113 @@ liaisons), les diphtongues anglaises irrégulières, les langues non latines au-
 grappes, ni les paroles déjà découpées en syllabes par tirets. Ces limites n’empêchent pas le
 fonctionnement déterministe et réversible du découpage ; la qualité perçue sur de vrais
 enregistrements chantés multilingues reste à valider humainement.
+
+## 2. Alignement déterministe syllabes ↔ notes
+
+Le module [`tools/chart/karascope_chart/align.py`](../tools/chart/karascope_chart/align.py)
+implémente un programme dynamique ordonné, local et reproductible. Il ne réalise **aucune**
+reconnaissance phonétique : il utilise les lignes horodatées et les notes cibles issues de
+`tools/chart` (quantification de la F0).
+
+### Entrées, fenêtres et tolérance
+
+- **Paroles** : lignes `{start, end?, text}` issues de LRC ou SRT. Le SRT fournit un `end` explicite ;
+  une ligne LRC sans `end` s’étend jusqu’au début de la ligne suivante, et la dernière jusqu’à la
+  durée de la chanson.
+- **Fenêtre effective** : `[max(0, start - tolérance), min(durée, end + tolérance)]`, avec
+  `tolérance = 0,15 s` par défaut (`--alignment-tolerance-ms`, 0 à 1000 ms). La ligne alignée
+  exportée porte cette fenêtre effective (`start`/`end`).
+- **Appartenance d’une note** : une note est candidate pour une ligne si son **début** tombe dans
+  la fenêtre effective, sans dépasser le début de la ligne suivante (bornage strict), si elle
+  recouvre réellement la fenêtre, si sa confiance atteint `min_note_confidence` (0,05 par défaut)
+  et si elle n’a pas déjà été attribuée à une ligne précédente. Une note hors fenêtre ou dans un
+  silence n’est donc jamais attribuée abusivement.
+- **Silences** : la quantification ne produit aucune note pendant un silence ; l’absence de note
+  n’est jamais comblée par une note inventée.
+
+### Programme dynamique et scores
+
+Pour une ligne de `K` syllabes chantables et `M` notes candidates, l’état `(i, j)` signifie que les
+`i` premières syllabes ont été traitées et que les `j` premières notes candidates ont été
+consommées ou sautées. Les transitions sont :
+
+| Transition            | Effet                                                      | Coût                         |
+| --------------------- | ---------------------------------------------------------- | ---------------------------- |
+| saut de note          | note sans syllabe / non retenue                            | `0,60` par note sautée       |
+| syllabe vide          | `noteIndices: []`, texte conservé                          | `1,50` par syllabe sans note |
+| bloc de `r ≥ 1` notes | une syllabe sur `r` notes consécutives ; `melisma = r > 1` | `0,45 × (r − 1) + 0,05 ×     | r − M/K | `   |
+
+Le terme d’équilibre `|r − M/K|` répartit les notes de façon déterministe (par exemple 2 + 2 pour
+deux syllabes et quatre notes) et le coût de saut plus élevé que le surcoût de mélisme privilégie
+l’utilisation des notes disponibles. Les égalités sont résolues par l’ordre de parcours déterministe
+(syllabes puis notes croissantes).
+
+- **Mélismes** : un bloc de plusieurs notes ne peut franchir un trou entre notes supérieur à
+  `max_melisma_gap_seconds` (`0,20 s` par défaut, `--alignment-max-melisma-gap-ms`). Un silence plus
+  long sépare les groupes et empêche un mélisme de le traverser.
+- **Notes répétées et transitions rapides** : chaque note garde son index propre, même à hauteur
+  identique ; deux syllabes et deux notes répétées rapides reçoivent donc deux index distincts.
+- **Note très courte partagée** : si une syllabe n’a pas de note et qu’une syllabe voisine utilise
+  une seule note de durée `≤ short_note_share_seconds` (`0,25 s` par défaut,
+  `--alignment-short-note-share-ms`), la note peut être partagée par des syllabes consécutives.
+  Son intervalle est découpé en parts strictement ordonnées, la confiance est multipliée par `0,85`
+  et `noteIndices` référence le même index (règle du modèle #73).
+- **Syllabe sans note fiable** : conservée avec `noteIndices: []`, `melisma: false`,
+  `confidence: 0`, et un intervalle dérivé de la fenêtre de ligne (répartition déterministe des
+  créneaux restants, emprunt borné aux voisins si nécessaire). Une ligne sans note fiable est
+  signalée dans les diagnostics/rapport sans faire échouer l’alignement.
+- **Confiance** : pour une syllabe alignée,
+  `confiance = moyenne(confiance des notes) × (0,7 + 0,3 × recouvrement) × facteur_partage`, bornée
+  dans `[0, 1]` et arrondie à 4 décimales ; `recouvrement` est la part de l’intervalle de la
+  syllabe couverte par ses notes. Une syllabe sans note a une confiance nulle.
+
+### Sortie, déterminisme et cas limites
+
+La sortie utilise le modèle #73 : `version: 1`, `engine: "deterministic-dp-v1"`,
+`backend: "deterministic"`, `fallback: false`, `lines[]` avec `lyricIndex`, `text`, `start`, `end`,
+`syllables[]` (`text`, `start`, `end`, `noteIndices`, `melisma`, `confidence`, `textStart`,
+`textEnd`), et éventuellement `fallbackReason` en cas de repli (#76). Les index de notes référencés
+restent croissants et uniques entre syllabes, hors partage documenté d’une note courte.
+
+- Entrées sans paroles : `lines: []` ; notes non attribuées listées dans les diagnostics.
+- Entrées sans notes : lignes et syllabes conservées avec `noteIndices: []`.
+- Durée nulle ou invalide : aucun alignement temporel (`lines: []`) et avertissement clair, sans
+  exception.
+- Horodatage de ligne absent, hors durée ou texte vide : ligne ignorée avec avertissement.
+- Mêmes entrées + mêmes options ⇒ sortie strictement identique (horodatages, index et confiances).
+
+### Options CLI et intégration `auto-chart`
+
+```bash
+python3 tools/chart/extract.py auto-chart audio.wav --out sortie \
+  --lyrics paroles.srt --language fr \
+  --alignment-tolerance-ms 150 \
+  --alignment-max-melisma-gap-ms 200 \
+  --alignment-short-note-share-ms 250 \
+  --alignment-min-note-confidence 0.05
+```
+
+- `--lyrics paroles.lrc|paroles.srt` : active la lecture des paroles (détection par extension ou
+  présence de `-->`), filtre le texte (texte + ponctuation uniquement) et alimente `lyrics`.
+- `--alignment` (défaut avec `--lyrics`) active l’alignement ; `--no-alignment` conserve
+  uniquement `lyrics` dans `chart.json`.
+- `--language auto|fr|en|es|it|ja|zh|ar` choisit les règles de syllabisation.
+- `--alignment-tolerance-ms`, `--alignment-max-melisma-gap-ms`,
+  `--alignment-short-note-share-ms`, `--alignment-min-note-confidence` règlent les seuils ; ils
+  sont validés avant tout traitement (code 2, message français).
+- La progression reste `[1/4]` à `[4/4]` : l’alignement est produit dans l’étape 4 (export).
+  `chart.json` embarque `alignment` ; `summary.json`, `manifest.json` et `report.md` reçoivent un
+  résumé (lignes, syllabes, mélismes, notes attribuées/non attribuées, avertissements, moteur,
+  backend, repli) et un tableau lisible par ligne.
+
+### Limites documentées
+
+- Sans modèle optionnel (#76), l’alignement repose sur l’ordre et le temps : il ne reconnaît pas
+  les phonèmes ni les voyelles chantées, ne détecte pas un mélisme non marqué par le nombre de
+  notes, et ne corrige pas une erreur de quantification ou une note parasite.
+- La répartition des mélismes entre plusieurs syllabes suit la règle d’équilibre déterministe et
+  peut nécessiter une relecture humaine pour des phrasés ambigus (par exemple deux syllabes pour
+  trois notes).
+- Les vrais enregistrements chantés, la qualité perçue des frontières de syllabes et les langues
+  autres que les règles orthographiques décrites restent à valider humainement ; aucun GPU ni
+  aucun réseau n’est utilisé.

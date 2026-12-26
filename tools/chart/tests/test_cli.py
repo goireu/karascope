@@ -5,7 +5,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from support import run_cli, sine_samples, write_wav
+from support import TOOLS_DIR, run_cli, sine_samples, write_wav
 
 from karascope_chart.chart import validate_chart_dict
 
@@ -311,3 +311,121 @@ class CliSkeletonTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class CliAlignmentTests(unittest.TestCase):
+    def test_auto_chart_with_srt_aligns_chart_report_manifest_and_disables(self) -> None:
+        audio = TOOLS_DIR / "corpus" / "audio" / "melodie-trois-notes.wav"
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            srt = root / "paroles.srt"
+            srt.write_text(
+                "1\n00:00:00,000 --> 00:00:03,000\n<i>La</i> la la 😀\n",
+                encoding="utf-8",
+            )
+            out = root / "with-alignment"
+            result = run_cli(
+                [
+                    "auto-chart",
+                    str(audio),
+                    "--out",
+                    str(out),
+                    "--separation",
+                    "none",
+                    "--lyrics",
+                    str(srt),
+                    "--language",
+                    "fr",
+                    "--alignment-tolerance-ms",
+                    "100",
+                    "--cache-dir",
+                    str(root / "cache"),
+                ]
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            chart = json.loads((out / "chart.json").read_text(encoding="utf-8"))
+            self.assertEqual(validate_chart_dict(chart), [])
+            self.assertEqual(chart["lyrics"], [{"start": 0.0, "end": 3.0, "text": "La la la"}])
+            alignment = chart["alignment"]
+            self.assertEqual(alignment["engine"], "deterministic-dp-v1")
+            self.assertEqual(alignment["backend"], "deterministic")
+            self.assertFalse(alignment["fallback"])
+            self.assertEqual(alignment["lines"][0]["lyricIndex"], 0)
+            self.assertEqual(
+                [s["text"] for s in alignment["lines"][0]["syllables"]],
+                ["La", "la", "la"],
+            )
+            self.assertEqual(
+                [s["noteIndices"] for s in alignment["lines"][0]["syllables"]],
+                [[0], [1], [2]],
+            )
+            summary = json.loads((out / "summary.json").read_text(encoding="utf-8"))
+            self.assertTrue(summary["alignmentEnabled"])
+            self.assertEqual(summary["lyricsFormat"], "srt")
+            self.assertEqual(summary["alignment"]["summary"]["syllableCount"], 3)
+            manifest = json.loads((out / "manifest.json").read_text(encoding="utf-8"))
+            self.assertEqual(manifest["options"]["lyricsLanguage"], "fr")
+            self.assertEqual(manifest["options"]["alignmentToleranceMs"], 100.0)
+            self.assertTrue(manifest["options"]["alignmentEnabled"])
+            self.assertEqual(manifest["alignment"]["backend"], "deterministic")
+            self.assertEqual(manifest["alignment"]["summary"]["syllableCount"], 3)
+            report = (out / "report.md").read_text(encoding="utf-8")
+            self.assertIn("## Alignement syllabique", report)
+            self.assertIn("deterministic-dp-v1", report)
+            self.assertIn("La la la", report)
+
+            out_disabled = root / "without-alignment"
+            disabled = run_cli(
+                [
+                    "auto-chart",
+                    str(audio),
+                    "--out",
+                    str(out_disabled),
+                    "--separation",
+                    "none",
+                    "--lyrics",
+                    str(srt),
+                    "--no-alignment",
+                    "--cache-dir",
+                    str(root / "cache"),
+                ]
+            )
+            self.assertEqual(disabled.returncode, 0, disabled.stderr)
+            disabled_chart = json.loads((out_disabled / "chart.json").read_text(encoding="utf-8"))
+            self.assertEqual(validate_chart_dict(disabled_chart), [])
+            self.assertNotIn("alignment", disabled_chart)
+            disabled_summary = json.loads((out_disabled / "summary.json").read_text(encoding="utf-8"))
+            self.assertFalse(disabled_summary["alignmentEnabled"])
+            self.assertIsNone(disabled_summary["alignment"])
+
+    def test_alignment_cli_options_are_validated_and_help_lists_them(self) -> None:
+        help_result = run_cli(["auto-chart", "--help"])
+        self.assertEqual(help_result.returncode, 0, help_result.stderr)
+        for option in (
+            "--lyrics",
+            "--language",
+            "--no-alignment",
+            "--alignment",
+            "--alignment-tolerance-ms",
+            "--alignment-max-melisma-gap-ms",
+            "--alignment-short-note-share-ms",
+            "--alignment-min-note-confidence",
+        ):
+            self.assertIn(option, help_result.stdout)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            audio = root / "audio.wav"
+            write_wav(audio, sine_samples(440, 0.4))
+            for options, expected in (
+                (["--alignment-tolerance-ms", "-1"], "Tolérance d'alignement invalide"),
+                (["--alignment-tolerance-ms", "1001"], "Tolérance d'alignement invalide"),
+                (["--alignment-min-note-confidence", "1.5"], "Confiance minimale de note invalide"),
+                (["--alignment-short-note-share-ms", "-2"], "Seuil de note courte invalide"),
+                (["--alignment-max-melisma-gap-ms", "-5"], "Coupure de silence de mélisme invalide"),
+            ):
+                with self.subTest(options=options):
+                    result = run_cli(
+                        [str(audio), "--out", str(root / "out"), "--dry-run", *options]
+                    )
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn(expected, result.stderr)
