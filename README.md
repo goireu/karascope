@@ -260,42 +260,55 @@ respectives (par exemple `@tonejs/midi` en MIT).
   micro/casque réels, `MediaRecorder` sur Firefox/Safari/iOS/Android et les lecteurs d’écran réels
   restent non testés ; voir [`docs/evolutions-v1.1.md`](docs/evolutions-v1.1.md).
 
-## Extraction automatique de partitions (CLI hors application)
+## Création automatique de partitions (`auto-chart`, CLI hors application)
 
-La chaîne CLI locale **`tools/chart`** (Python ≥ 3.11, hors bundle web) produit un stem voix,
-une courbe F0 et un `chart.json` validé à partir d’un enregistrement autorisé. Elle fonctionne
-hors ligne avec des backends déterministes intégrés et des dépendances optionnelles déclarées
-(`demucs`, `torchcrepe`, `librosa`) : voir [`tools/chart/README.md`](tools/chart/README.md).
+La chaîne CLI locale **`tools/chart`** (Python ≥ 3.11, hors bundle web) transforme un
+enregistrement autorisé en stem voix, courbe F0 fine (25 ms par défaut) et `chart.json` validé
+pour Karascope, avec manifeste et rapport lisibles. Elle fonctionne hors ligne avec des moteurs
+déterministes intégrés et des dépendances optionnelles déclarées (Demucs réel, torchcrepe,
+librosa.pyin), sans jamais prétendre utiliser un moteur absent. Guide complet (installation des
+extras, CPU/GPU/MPS, licences et poids, droits, tutoriel exécuté, import et dépannage) :
+[`docs/auto-chart.md`](docs/auto-chart.md) ; référence technique :
+[`tools/chart/README.md`](tools/chart/README.md).
 
 ```bash
-uv run extract --help
-# Lanceur de secours équivalent sans uv :
-python3 tools/chart/extract.py audio.wav --out sortie
+# Avec uv si installé, ou lanceur de secours stdlib équivalent :
+python3 tools/chart/extract.py auto-chart audio.wav --out sortie --title "Ma chanson"
+python3 tools/chart/extract.py auto-chart audio.wav --out sortie --lyrics paroles.lrc
 python3 tools/chart/run_tests.py
 ```
 
-L’outil n’est jamais importé par l’application ni copié dans `dist/`.
+Modes de séparation (`auto`, `demucs`, `simulated`, `provided`, `none`), device
+(`auto`, `cpu`, `gpu`, `mps`), backend F0 (`auto`, `crepe`, `pyin`), pas `--hop-ms` (25 ms par
+défaut), grille `--grid-ms`, cache SHA-256 et replis sont journalisés dans le journal,
+`report.md` et `manifest.json`. Le corpus libre de droits compte **10 extraits** ; ses métriques
+reproductibles à 25 ms (précision, rappel, F1, erreurs de début/fin, stabilité de hauteur, seuils
+et limites) sont dans [`docs/auto-chart-validation.md`](docs/auto-chart-validation.md) et
+[`docs/auto-chart-validation.json`](docs/auto-chart-validation.json). Les vrais backends, poids,
+GPU et enregistrements réels sous droits restent non vérifiés dans cet environnement hors ligne.
+L’outil n’est jamais importé par l’application ni copié dans `dist/` ; `npm run verify:release`
+refuse code Python, modèles et poids dans le bundle.
 
 ## Scripts de développement
 
-| Commande                       | Rôle                                                                                         |
-| ------------------------------ | -------------------------------------------------------------------------------------------- |
-| `npm run dev`                  | Serveur de développement Vite                                                                |
-| `npm run build`                | Vérification TypeScript puis build de production dans `dist/`                                |
-| `npm run preview`              | Prévisualisation du build de production                                                      |
-| `npm run typecheck`            | Vérification TypeScript stricte                                                              |
-| `npm run lint`                 | ESLint (zéro avertissement toléré)                                                           |
-| `npm run format`               | Formatage Prettier                                                                           |
-| `npm run format:check`         | Vérification du formatage                                                                    |
-| `npm test`                     | Tests Vitest (jsdom, Testing Library, fake-indexeddb)                                        |
-| `npm run test:coverage`        | Tests avec rapport de couverture                                                             |
-| `npm run generate:demo`        | Régénère la démo dans `public/demo/`                                                         |
-| `npm run generate:e2e-fixture` | Régénère la fixture WAV du micro factice E2E                                                 |
-| `npm run test:e2e`             | Build puis tests Playwright Chromium (prérequis : `npx playwright install chromium`)         |
-| `npm run measure:session`      | Profilage 60 fps de trois lectures de la démo (profil desktop par défaut)                    |
-| `npm run measure:transpose`    | Mesure comparative avant/après de la transposition et écrit `docs/transpose-validation.json` |
-| `npm run verify:release`       | Contrôle le bundle `dist/` (secrets, `.env`, fixtures, source maps, base, fichiers requis)   |
-| `npm run check:reproducible`   | Construit deux fois le bundle et compare les empreintes SHA-256                              |
+| Commande                       | Rôle                                                                                                  |
+| ------------------------------ | ----------------------------------------------------------------------------------------------------- |
+| `npm run dev`                  | Serveur de développement Vite                                                                         |
+| `npm run build`                | Vérification TypeScript puis build de production dans `dist/`                                         |
+| `npm run preview`              | Prévisualisation du build de production                                                               |
+| `npm run typecheck`            | Vérification TypeScript stricte                                                                       |
+| `npm run lint`                 | ESLint (zéro avertissement toléré)                                                                    |
+| `npm run format`               | Formatage Prettier                                                                                    |
+| `npm run format:check`         | Vérification du formatage                                                                             |
+| `npm test`                     | Tests Vitest (jsdom, Testing Library, fake-indexeddb)                                                 |
+| `npm run test:coverage`        | Tests avec rapport de couverture                                                                      |
+| `npm run generate:demo`        | Régénère la démo dans `public/demo/`                                                                  |
+| `npm run generate:e2e-fixture` | Régénère la fixture WAV du micro factice E2E                                                          |
+| `npm run test:e2e`             | Build puis tests Playwright Chromium (prérequis : `npx playwright install chromium`)                  |
+| `npm run measure:session`      | Profilage 60 fps de trois lectures de la démo (profil desktop par défaut)                             |
+| `npm run measure:transpose`    | Mesure comparative avant/après de la transposition et écrit `docs/transpose-validation.json`          |
+| `npm run verify:release`       | Contrôle le bundle `dist/` (secrets, `.env`, fixtures, sources, modèles/poids, base, fichiers requis) |
+| `npm run check:reproducible`   | Construit deux fois le bundle et compare les empreintes SHA-256                                       |
 
 Exemple de mesure mobile émulée :
 
@@ -365,8 +378,10 @@ public/      icônes PWA, manifeste, exemple de partition, démo « Au clair de 
   PWA et limites associées.
 - [`docs/research/crepe-wasm-onnx.md`](docs/research/crepe-wasm-onnx.md) — étude CREPE (no-go).
 - [`docs/research/browser-melody-extraction.md`](docs/research/browser-melody-extraction.md) — étude extraction de mélodie dans le navigateur WASM/ONNX/WebGPU (no-go).
-- [`docs/extraction-f0-backends.md`](docs/extraction-f0-backends.md) — comparaison des backends F0 CREPE/pYIN.
-- [`docs/extraction-validation.md`](docs/extraction-validation.md) — corpus, métriques et seuils de validation de l’extraction.
+- [`docs/auto-chart.md`](docs/auto-chart.md) — guide complet de création automatique de partition : installation des extras, commande `auto-chart`, options (25 ms, séparation, device), fichiers produits, import Karascope, licences/droits, dépannage et limites.
+- [`docs/auto-chart-validation.md`](docs/auto-chart-validation.md) — rapport versionné à 25 ms du corpus enrichi (10 extraits), métriques, seuils et limites ([JSON](docs/auto-chart-validation.json)).
+- [`docs/extraction-f0-backends.md`](docs/extraction-f0-backends.md) — comparaison des backends F0 CREPE/pYIN à 25 ms.
+- [`docs/extraction-validation.md`](docs/extraction-validation.md) — ancien corpus 7 extraits, métriques et seuils de validation de l’extraction (#56).
 - [`docs/creating-charts.md`](docs/creating-charts.md) — guide de création de partitions : sources, droits, tutoriel CLI, checklist et retouches.
 - [`docs/evolutions-v1.1.md`](docs/evolutions-v1.1.md) — score/combo, bilan, transposition, assistant LRC, boucle A-B, enregistrement local et critères non exécutés.
 - [`CHANGELOG.md`](CHANGELOG.md) — historique des versions.

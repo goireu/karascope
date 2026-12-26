@@ -1,27 +1,30 @@
-# Corpus de validation de l'extraction (#56)
+# Corpus de validation de l'extraction et d'auto-chart (#56, #70)
 
-Corpus **local et libre de droits** de 7 extraits décrit dans [`manifest.json`](manifest.json).
-Les 6 signaux synthétiques WAV PCM 16 kHz / 16 bits de `audio/` sont générés de façon
+Corpus **local et libre de droits** de **10 extraits** décrit dans [`manifest.json`](manifest.json).
+Les **9 signaux synthétiques** WAV PCM 16 kHz / 16 bits de `audio/` sont générés de façon
 déterministe par :
 
 ```bash
 python3 tools/chart/generate_fixtures.py
 ```
 
-Le septième extrait est la démo « Au clair de la lune » (`public/demo/`), dont la mélodie et les
+Le dixième extrait est la démo « Au clair de la lune » (`public/demo/`), dont la mélodie et les
 paroles sont traditionnelles du domaine public et dont l'audio est entièrement synthétisé par
 `scripts/generate-demo.mjs` (voir `public/demo/CREDITS.md`). Aucun audio ni parole protégé n'est
 versionné ; les empreintes SHA-256 de chaque extrait sont dans le manifeste.
 
-| Extrait                     | Provenance / génération                                                     | Droits                                                            | Particularités                                                                    |
-| --------------------------- | --------------------------------------------------------------------------- | ----------------------------------------------------------------- | --------------------------------------------------------------------------------- |
-| `demo-au-clair-de-la-lune`  | Synthèse `scripts/generate-demo.mjs` (mélodie guide, accords, basse, clics) | Domaine public + synthèse Karascope, aucun enregistrement protégé | Référence complète avec accompagnement, intro/outro, 44 notes cibles avant fusion |
-| `sinus-440-synthetique`     | `synthesis:sine(440, 2.0, 0.5)`                                             | Synthétique, aucune restriction tierce                            | Note unique stable, justesse et durée                                             |
-| `melodie-trois-notes`       | `synthesis:melody_three_notes()`                                            | Synthétique, aucune restriction tierce                            | Trois notes (57, 60, 64) séparées par des silences de 200 ms                      |
-| `melodie-vibrato-50c`       | `synthesis:melody_vibrato()`                                                | Synthétique, aucune restriction tierce                            | Vibrato ±50 cents à 5,5 Hz, deux notes soutenues                                  |
-| `melodie-harmonique`        | `synthesis:melody_harmonic()`                                               | Synthétique, aucune restriction tierce                            | Timbre à quatre harmoniques, notes conjointes                                     |
-| `voix-mixee-accompagnement` | `synthesis:mixed_voice_accompaniment()`                                     | Synthétique, aucune restriction tierce                            | Limite voix mixée : mélodie + basse + accord, sans vraie séparation Demucs        |
-| `controle-silence-bruit`    | `synthesis:negative_silence_noise()`                                        | Synthétique, aucune restriction tierce                            | Contrôle négatif silence/bruit, aucune note attendue                              |
+| Extrait                     | Provenance / génération                                                     | Droits                                                            | Particularités                                                                        |
+| --------------------------- | --------------------------------------------------------------------------- | ----------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| `demo-au-clair-de-la-lune`  | Synthèse `scripts/generate-demo.mjs` (mélodie guide, accords, basse, clics) | Domaine public + synthèse Karascope, aucun enregistrement protégé | Référence complète avec accompagnement, intro/outro, 44 notes cibles avant fusion     |
+| `sinus-440-synthetique`     | `synthesis:sine(440, 2.0, 0.5)`                                             | Synthétique, aucune restriction tierce                            | Note unique stable, justesse et durée                                                 |
+| `melodie-trois-notes`       | `synthesis:melody_three_notes()`                                            | Synthétique, aucune restriction tierce                            | Trois notes (57, 60, 64) séparées par des silences de 200 ms                          |
+| `melodie-vibrato-50c`       | `synthesis:melody_vibrato()`                                                | Synthétique, aucune restriction tierce                            | Vibrato ±50 cents à 5,5 Hz, deux notes soutenues                                      |
+| `melodie-harmonique`        | `synthesis:melody_harmonic()`                                               | Synthétique, aucune restriction tierce                            | Timbre à quatre harmoniques, notes conjointes                                         |
+| `voix-mixee-accompagnement` | `synthesis:mixed_voice_accompaniment()`                                     | Synthétique, aucune restriction tierce                            | Limite voix mixée : mélodie + basse + accord, sans vraie séparation Demucs            |
+| `controle-silence-bruit`    | `synthesis:negative_silence_noise()`                                        | Synthétique, aucune restriction tierce                            | Contrôle négatif silence/bruit, aucune note attendue                                  |
+| `chant-notes-tenues`        | `synthesis:chant_notes_tenues()`                                            | Synthétique, aucune restriction tierce                            | Trois notes tenues (~1,1 s) avec timbre harmonique doux et silences courts            |
+| `chant-notes-repetees`      | `synthesis:chant_notes_repetees()`                                          | Synthétique, aucune restriction tierce                            | Six attaques de Fa4 séparées par 150 ms de silence ; notes répétées non fusionnées    |
+| `chant-glissando`           | `synthesis:chant_glissando()`                                               | Synthétique, aucune restriction tierce                            | La3 puis Mi4 reliés par un portamento continu (~180 ms) ; pas de notes intermédiaires |
 
 ## Annotation et limites
 
@@ -29,6 +32,8 @@ versionné ; les empreintes SHA-256 de chaque extrait sont dans le manifeste.
   hauteur sont fusionnées avant évaluation, car l'extraction sans paroles alignées ne peut pas
   deviner les syllabes répétées sur la même hauteur.
 - Les annotations synthétiques sont exactes (début, fin, MIDI) et versionnées dans le manifeste.
-- Les limites non couvertes par ce corpus synthétique sont explicitées dans le rapport
-  [`docs/extraction-validation.md`](../../docs/extraction-validation.md) : voix mixée réelle,
-  chœurs, fausses notes et instruments graves.
+- Les limites non couvertes par ce corpus synthétique sont explicitées dans le rapport auto-chart
+  [`docs/auto-chart-validation.md`](../../docs/auto-chart-validation.md) (corpus synthétique,
+  voix mixée, absence de vrais modèles/poids/GPU, notes legato identiques, glissandos lents,
+  chœurs, fausses notes et instruments graves) et dans l'ancien rapport #56
+  [`docs/extraction-validation.md`](../../docs/extraction-validation.md).

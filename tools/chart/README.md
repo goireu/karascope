@@ -1,8 +1,12 @@
-# tools/chart — extraction automatique de mélodie (hors application web)
+# tools/chart — création automatique de partition (hors application web)
 
 Chaîne **CLI Python locale et optionnelle** qui transforme un enregistrement autorisé en stem voix,
-courbe F0 et partition `chart.json` validée par Karascope. Elle vit dans `tools/chart/` et n’est
-**jamais** importée ni embarquée dans le bundle de l’application web.
+courbe F0 fine, partition `chart.json` validée par Karascope, rapports et manifeste. Elle vit dans
+`tools/chart/` et n’est **jamais** importée ni embarquée dans le bundle de l’application web.
+
+Le guide utilisateur complet (installation des extras, matériel, licences, tutoriel exécuté,
+import dans Karascope, erreurs et limites) est dans
+[`docs/auto-chart.md`](../../docs/auto-chart.md).
 
 ## Installation et lancement
 
@@ -11,27 +15,51 @@ sans GPU :
 
 ```bash
 # Avec uv (déclaré dans le pyproject.toml racine) :
-uv run extract --help
+uv run extract auto-chart --help
 
 # Lanceur de secours sans installation :
-python3 tools/chart/extract.py --help
+python3 tools/chart/extract.py auto-chart --help
 ```
 
 Dépendances optionnelles lourdes, à installer explicitement uniquement si vous voulez les vrais
 moteurs (`uv sync --extra demucs --extra crepe --extra pyin`) : `demucs`, `torch`, `torchaudio`,
 `torchcrepe`, `librosa`, `numpy`. Elles ne sont pas requises par les tests ni par les backends
-déterministes intégrés.
+déterministes intégrés. `uv` est absent de l’environnement de validation local ; les commandes
+`uv run` sont documentées mais non exécutées ici.
 
-## Commandes principales
+## Commande `auto-chart` (#69)
 
 ```bash
-python3 tools/chart/extract.py audio.wav --out sortie
-python3 tools/chart/extract.py audio.wav --out sortie --lyrics paroles.lrc --backend pyin
+python3 tools/chart/extract.py auto-chart audio.wav --out sortie \
+  --title "Ma chanson" --artist "Interprète"
+python3 tools/chart/extract.py auto-chart audio.wav --out sortie --lyrics paroles.lrc
+python3 tools/chart/extract.py auto-chart mix.wav --out sortie --separation demucs --device auto
 python3 tools/chart/extract.py audio.wav --out sortie --separation provided --stem voix.wav
+python3 tools/chart/extract.py auto-chart audio.wav --out plan --dry-run
 ```
 
-Voir `--help` pour toutes les options (backend F0, séparation, CPU/GPU, cache, bornes F0, seuils de
-quantification, courbe brute).
+La forme `auto-chart` (et l’alias `--auto-chart`) enchaîne sans étape manuelle séparation → F0
+fine → quantification → export. La forme historique sans mot-clé reste équivalente. La progression
+est numérotée `[1/4]` à `[4/4]` et lisible hors terminal interactif ; `--dry-run`, `--version`,
+`--help` et les erreurs françaises de code 2 (options) ou 1 (traitement) sont couverts par tests.
+
+Sorties dans `--out` :
+
+- `chart.json` : schéma 1 validé par le miroir Python et par le vrai `validateChart` Vitest ;
+  notes avec `confidence` optionnelle dans `[0, 1]` ; `pitchCurve` uniquement avec
+  `--include-pitch-curve` ;
+- `f0.csv` : en-tête `t,hz,confiance`, pas de 25 ms par défaut, `hz = 0` non voisé, aucune valeur
+  NaN/Inf ;
+- `summary.json` : nombre de notes, durée, résolution, paramètres, durées min/max/moyenne,
+  confiance moyenne/min, notes sans trame voisée source, moteurs ;
+- `report.md` : rapport lisible (entrée, étapes/moteurs, métriques, fichiers, replis, limites) ;
+- `manifest.json` : commande, empreinte SHA-256, options, moteurs réels ou replis
+  (`fallback`/`fallback_reason`, `engineKind`), étapes, sorties et durée ;
+- stem voix et, en mode Demucs réel, les autres stems (`drums`, `bass`, `other`) dans le dossier de
+  travail ou le cache.
+
+Voir `--help` pour toutes les options (backend F0, séparation, CPU/GPU/MPS, cache, bornes F0,
+seuils et grille de quantification, paroles, courbe brute).
 
 ## Tests
 
@@ -39,27 +67,35 @@ quantification, courbe brute).
 python3 tools/chart/run_tests.py
 ```
 
-## Séparation des stems (#53)
+## Séparation des stems, Demucs réel et cache (#53, #66)
 
 Modes disponibles :
 
-- `--separation auto` (défaut) : utilise Demucs s'il est importable, sinon un **backend simulé
-  déterministe** (filtrage passe-haut en flux, explicitement journalisé comme non neuronal).
+- `--separation auto` (défaut) : choisit l’adaptateur **Demucs réel** s’il est disponible
+  (paquet `demucs`/`torch` ou CLI `python -m demucs`/`demucs`), sinon un **backend simulé
+  déterministe** (filtrage passe-haut en flux, journalisé comme non neuronal et marqué
+  `fallback: true` avec `fallback_reason` dans le manifeste).
 - `--separation demucs` : exige Demucs installé (`uv sync --extra demucs`) ; échoue avec un
-  message clair sinon. Modèle `htdemucs` uniquement, stem `vocals`.
+  message français clair sinon. Modèle `htdemucs` uniquement, stem voix `vocals.wav` et autres
+  stems écrits ensemble.
 - `--separation simulated` : backend simulé, utile hors ligne et pour les tests.
 - `--separation provided --stem voix.wav` : utilise un stem voix déjà séparé.
-- `--separation none` : traite l'audio d'origine sans séparation.
+- `--separation none` : traite l’audio d’origine sans séparation.
 
+L’adaptateur Demucs réel peut recevoir des sondes/injections (`demucs_probe`, `demucs_runner`,
+`gpu_probe`, `mps_probe`) pour les tests ; un stem voix absent, vide ou négligeable (RMS sous
+`0,004`), un poids indisponible, une dépendance absente ou un code de sortie Demucs non nul
+produisent un message français explicite.
+
+`--device auto/cpu/gpu/mps` détecte la disponibilité ; `gpu` ou `mps` indisponible retombe sur CPU
+avec un avertissement explicite (« repli sur le CPU ») et journalise le device réellement utilisé.
 Le cache des stems est configurable (`--cache-dir`, défaut `~/.cache/karascope-chart`), désactivable
-(`--no-cache`) et purgeable (`--purge-cache`). La clé SHA-256 combine l'empreinte du fichier audio
-et les options de séparation (moteur, modèle, périphérique demandé, taille de segment) : toute
-modification invalide donc le cache. Les fichiers longs sont lus et écrits par segments
-(`--segment-seconds`, défaut 10 s) avec progression numérotée, sans charger tout l'audio en mémoire.
-
-`--device gpu` utilise le GPU si PyTorch en détecte un ; sinon la CLI affiche un avertissement
-« repli sur le CPU » et continue sans crash. Un stem voix silencieux ou négligeable (RMS sous
-`0,004`) produit une erreur explicite invitant à essayer un autre enregistrement.
+(`--no-cache`) et purgeable (`--purge-cache`). La clé SHA-256 combine l’empreinte du fichier audio
+et les options de séparation (moteur, modèle, device demandé/résolu, taille de segment) : toute
+modification invalide le cache. Les stems Demucs sont conservés dans `voice/<clé>-stems` (ou
+`stems/` dans le dossier de travail). Les fichiers longs sont traités par segments
+(`--segment-seconds`, défaut 10 s) avec progression numérotée, sans charger tout l’audio en
+mémoire.
 
 ### Licences Demucs et poids (vérifiées le 2026-12-24)
 
@@ -67,30 +103,33 @@ modification invalide donc le cache. Les fichiers longs sont lus et écrits par 
   métadonnées PyPI relues le 24/12/2026, copyright Meta Platforms, Inc. and affiliates).
 - **Poids pré-entraînés `htdemucs`** : le dépôt ne contient **aucun fichier de licence séparé pour
   les poids** ; ils sont distribués par Meta hors dépôt (téléchargement par Demucs). **Avant toute
-  distribution ou redistribution des poids ou de stems dérivés, vérifiez les conditions applicables
-  auprès de Meta/du dépôt Demucs** ; ne considérez pas la licence MIT du code comme couvrant
-  implicitement les poids sans confirmation.
-- Aucun modèle n'est téléchargé par cette CLI sans action explicite de l'utilisateur et aucun
-  modèle, poids ou dépendance Demucs n'entre dans le bundle web Karascope.
+  distribution ou redistribution des poids, modèles, stems dérivés ou du résultat, vérifiez les
+  conditions applicables auprès de Meta/du dépôt Demucs** ; ne considérez pas la licence MIT du
+  code comme couvrant implicitement les poids sans confirmation.
+- Aucun modèle n’est téléchargé par cette CLI sans action explicite de l’utilisateur et aucun
+  modèle, poids ou dépendance Demucs n’entre dans le bundle web Karascope ; `verify:release`
+  refuse les extensions et dossiers de modèles dans `dist/`.
 
-Les tests utilisent uniquement le backend simulé : le vrai Demucs, le téléchargement des poids et
-un GPU réel ne sont pas disponibles dans cet environnement de validation.
+Les tests utilisent uniquement le backend simulé et des injections Demucs simulées : le vrai
+Demucs, le téléchargement des poids, un GPU CUDA/MPS réel et un audio réel sous droits ne sont pas
+disponibles dans cet environnement de validation.
 
-## Extraction F0 : CREPE, pYIN et courbe de confiance (#54)
+## Extraction F0 fine 25 ms : CREPE, pYIN et confiance (#54, #67)
 
-`--backend crepe` ou `--backend pyin` choisit le backend ; `auto` prend un moteur réel s'il est
-installé, sinon le repli déterministe. Chaque exécution écrit `f0.csv` avec l'en-tête
-`t,hz,confiance` (tri par temps croissant, valeur `hz = 0` pour les trames non voisées, aucune
-valeur NaN/Inf) et un pas par défaut de 10 ms (`--hop-ms`), bornes `fmin`/`fmax` 65–1 200 Hz par
-défaut.
+`--backend crepe` ou `--backend pyin` choisit le backend ; `auto` prend un moteur réel s’il est
+installé, sinon le repli déterministe. Chaque exécution écrit `f0.csv` avec l’en-tête
+`t,hz,confiance`, timestamps exacts sans doublon, `hz = 0` pour les trames non voisées, aucune
+valeur NaN/Inf, et un **pas par défaut de 25 ms** (`--hop-ms`, borné 10–100 ms). Fenêtre d’analyse :
+1024 échantillons à 16 kHz (64 ms), trames centrées, recouvrement 61 % au pas de 25 ms. Bornes
+`fmin`/`fmax` 65–1 200 Hz par défaut (fmax ≤ 8 000 Hz).
 
 - **`crepe`** : adaptateur `torchcrepe` si PyTorch et torchcrepe sont installés (poids à
   télécharger séparément) ; sinon moteur intégré `crepe-reference` (pic spectral Hann interpolé,
   confiance par concentration spectrale), clairement journalisé comme non neuronal.
 - **`pyin`** : adaptateur `librosa.pyin` (probabilités de voisement → confiance `[0, 1]`) si
-  librosa est installé ; sinon moteur intégré `pyin-reference` (autocorrélation FFT + CMNPD/CMNDF,
+  librosa est installé ; sinon moteur intégré `pyin-reference` (autocorrélation FFT + CMNDF,
   confiance `1 − minimum`).
-- Le rapport comparatif versionné est dans
+- Le rapport comparatif versionné à 25 ms est dans
   [`docs/extraction-f0-backends.md`](../../docs/extraction-f0-backends.md), régénérable avec
   `python3 tools/chart/compare_f0.py --markdown docs/extraction-f0-backends.md`.
 
@@ -101,64 +140,74 @@ défaut.
 - **torchcrepe** (`maxrmorrison/torchcrepe`) : **MIT**, copyright Max Morrison (2020), fichier
   `LICENSE` relu.
 - **librosa / pYIN** : bibliothèque **ISC** (fichier `LICENSE.md` relu le 24/12/2026, équipe
-  librosa) ; implémentation pYIN d'origine : Mauch & Dixon (2014).
+  librosa) ; implémentation pYIN d’origine : Mauch & Dixon (2014).
 - Les poids CREPE redistribués doivent conserver les mentions MIT ; vérifiez toute variante de
   poids avant distribution.
 
 **Non vérifié dans cet environnement** : vrais torchcrepe et librosa.pyin installés, exactitude
 sur voix réelle, téléchargement des poids et GPU réel.
 
-## Quantification et export de partition (#55)
+## Segmentation, quantification et export de partition (#55, #68)
 
 Les paramètres par défaut sont versionnés dans
 [`karascope_chart/quantization-defaults.json`](karascope_chart/quantization-defaults.json)
-(`min_voicing: 0.5`, `min_note_ms: 80`, `median_filter_ms: 50`, `bridge_gap_ms: 80`) et
-surchargés par `--min-voicing`, `--min-duration-ms` et `--median-filter-ms`.
+(`min_voicing: 0.5`, `min_note_ms: 80`, `median_filter_ms: 50`, `bridge_gap_ms: 50`,
+`grid_ms: 0`, `hysteresis_cents: 15`) et surchargés par `--min-voicing`,
+`--min-duration-ms`, `--median-filter-ms`, `--bridge-gap-ms`, `--grid-ms` et
+`--hysteresis-cents`.
 
 Étapes de la quantification :
 
 1. seules les trames dont la confiance atteint le seuil de voisement sont retenues ;
-2. conversion en MIDI flottant, filtre médian temporel contre le vibrato, arrondi au demi-ton ;
-3. suppression des segments plus courts que 80 ms (glitches, pics de vibrato) ;
-4. fusion des segments contigus (ou séparés par un trou court ≤ 80 ms) de même hauteur ;
-5. les silences ne produisent aucune note ; les frontières sont bornées à la durée de l'audio.
+2. conversion en MIDI flottant, filtre médian temporel, étiquetage au demi-ton avec hystérésis
+   autour des frontières pour éviter de fragmenter vibrato et petits glissements ;
+3. suppression des segments plus courts que la durée minimale (80 ms par défaut) ;
+4. conservation des notes répétées séparées par un silence ou un trou non voisé, fusion des
+   segments contigus ou séparés par un trou court ≤ 50 ms de même hauteur ;
+5. grille optionnelle (`--grid-ms`, 0 = bornes à mi-trame F0) avec bornes valides dans
+   `[0, duration]` et durée minimale respectée ;
+6. les silences ne produisent aucune note ; chaque note porte une `confidence` moyenne dans
+   `[0, 1]`.
 
-Sorties dans `--out` :
-
-- `chart.json` : schéma 1 validé par le miroir Python du validateur et par un test de contrat
-  Vitest qui appelle le vrai `validateChart` de l'application ; `pitchCurve` n'est présente
-  qu'avec `--include-pitch-curve` (points triés, `hz > 0`, valeurs finies, confiance `[0, 1]`) ;
-- `f0.csv` : courbe complète `t,hz,confiance` ;
-- `summary.json` et résumé affiché sur stdout : nombre de notes, durée et paramètres ;
-- `manifest.json` : options, moteurs, étapes et sorties.
+`summary.json` et le manifeste reportent la résolution, les paramètres, le nombre de notes, les
+durées min/max/moyenne, la confiance moyenne/min et le compteur de notes sans trame voisée source.
+`chart.json` reste compatible avec le schéma 1 documenté dans
+[`docs/chart-format.md`](../../docs/chart-format.md) : `confidence` par note et `pitchCurve` sont
+optionnels et ignorés par la session lorsqu’ils sont absents.
 
 `--lyrics paroles.lrc` ajoute les lignes horodatées LRC au champ `lyrics` de la partition (sans
 alignement mot à mot automatique).
 
-## Corpus de validation et métriques (#56)
+## Corpus de validation enrichi et métriques (#56, #70)
 
 Le corpus local libre de droits est décrit dans
 [`corpus/manifest.json`](corpus/manifest.json) et [`corpus/README.md`](corpus/README.md) :
-7 extraits (démo « Au clair de la lune » + 6 signaux synthétiques déterministes) avec provenance,
-droits, particularités, annotation et empreinte SHA-256. Les WAV synthétiques sont régénérables
-avec `python3 tools/chart/generate_fixtures.py`.
+**10 extraits** (démo « Au clair de la lune » + 9 signaux synthétiques déterministes couvrant
+notes tenues, notes répétées, vibrato, glissando, harmoniques, silence/bruit et voix mixée) avec
+provenance, droits, particularités, annotation et empreinte SHA-256. Les 9 WAV synthétiques sont
+régénérables avec `python3 tools/chart/generate_fixtures.py`.
+
+L’évaluation auto-chart à **25 ms** mesure précision, rappel, F1, erreur de début/fin et stabilité
+des hauteurs (appariement biparti maximal à ±50 cents et ±100 ms de début), avec seuils proposés
+et distinction explicite des moteurs `crepe-reference`, `pyin-reference`, du repli `simulated` et
+des backends réels disponibles :
 
 ```bash
-python3 tools/chart/evaluate_corpus.py \
-  --json docs/extraction-validation.json \
-  --markdown docs/extraction-validation.md
+python3 tools/chart/evaluate_auto_chart.py \
+  --json docs/auto-chart-validation.json \
+  --markdown docs/auto-chart-validation.md
 ```
 
-L'évaluation apparie les notes à ±50 cents et ±100 ms de début (appariement biparti maximal) et
-calcule précision, rappel et F1 par extrait, backend (`crepe`, `pyin`) et réglage (`default`,
-`strict`). Le rapport versionné [`docs/extraction-validation.md`](../../docs/extraction-validation.md)
-contient les résultats, les seuils proposés (recommandée / relecture manuelle / non recommandée)
-et les limites explicites (voix mixée, chœurs, fausses notes, instruments graves). Les vrais
-backends et les enregistrements réels sous droits restent non mesurés ici.
+Le rapport versionné est [`docs/auto-chart-validation.md`](../../docs/auto-chart-validation.md)
+(JSON [`docs/auto-chart-validation.json`](../../docs/auto-chart-validation.json)) ; les résultats
+mesurés localement, seuils et limites non vérifiées (corpus synthétique, voix mixée, vrais
+modèles/poids/GPU) y sont explicités. L’ancien rapport multi-réglages #56 reste dans
+[`docs/extraction-validation.md`](../../docs/extraction-validation.md), régénérable avec
+`python3 tools/chart/evaluate_corpus.py`.
 
 ## Étude navigateur WASM/ONNX/WebGPU (#58)
 
-L'étude versionnée [`docs/research/browser-melody-extraction.md`](../../docs/research/browser-melody-extraction.md)
+L’étude versionnée [`docs/research/browser-melody-extraction.md`](../../docs/research/browser-melody-extraction.md)
 compare YIN/pYIN léger, CREPE `tiny`/`full` ONNX WASM et une chaîne complète avec séparation, sur
-la base des mesures #23 et d'un benchmark CLI sur la démo de référence. Recommandation explicite :
-**NO-GO** pour l'application/bundle v1.0 ; aucun code expérimental n'est ajouté ici.
+la base des mesures #23 et d’un benchmark CLI sur la démo de référence. Recommandation explicite :
+**NO-GO** pour l’application/bundle v1.0 ; aucun code expérimental n’est ajouté ici.

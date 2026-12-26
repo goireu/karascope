@@ -66,8 +66,17 @@ const FORBIDDEN_NAME_PATTERNS = [
   { name: 'rapport de couverture', pattern: /(^|\/)coverage(\/|$)/ },
   { name: 'outil tools/chart', pattern: /(^|\/)tools\/chart(\/|$)/ },
   { name: 'code Python expérimental', pattern: /\.py$/i },
+  {
+    name: 'dossier de modèles ou poids',
+    pattern: /(^|\/)(?:models?|weights?|poids|checkpoints?)(\/|$)/i,
+  },
   { name: 'modèle ONNX expérimental', pattern: /\.onnx$/i },
   { name: 'module WASM expérimental', pattern: /\.wasm$/i },
+  { name: 'poids PyTorch', pattern: /\.(?:pt|pth|ckpt)$/i },
+  { name: 'poids SafeTensors', pattern: /\.safetensors$/i },
+  { name: 'poids TensorFlow/Keras/TFLite', pattern: /\.(?:h5|tflite|pb)$/i },
+  { name: 'sérialisation Python de modèle', pattern: /\.(?:pkl|pickle|joblib)$/i },
+  { name: 'poids de modèle binaire', pattern: /\.bin$/i },
 ];
 
 const FORBIDDEN_TEXT_PATTERNS = [
@@ -295,7 +304,7 @@ async function main() {
   console.log(
     `Bundle de production valide : ${result.files.length} fichier(s), ${(result.totalBytes / 1024 / 1024).toFixed(2)} Mo, base ${result.base}.`,
   );
-  console.log('Aucun secret, .env, fixture E2E, test ou source map détecté.');
+  console.log('Aucun secret, .env, fixture E2E, test, source, modèle/poids ou source map détecté.');
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

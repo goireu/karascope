@@ -122,20 +122,14 @@
       "gridMs": 0.0,
       "hysteresisCents": 15.0
     },
-    "backends": [
-      "crepe",
-      "pyin"
-    ],
+    "backends": ["crepe", "pyin"],
     "separationPolicy": "le mode de séparation du manifeste est appliqué (simulé pour la démo mixée, aucun pour les signaux isolés)"
   },
   "engines": {
     "f0": {
       "crepe": "crepe-reference (déterministe intégré, pas de réseau de neurones) ou torchcrepe si installé",
       "pyin": "pyin-reference (déterministe intégré, pas de réseau de neurones) ou librosa.pyin si installé",
-      "observed": [
-        "crepe-reference",
-        "pyin-reference"
-      ],
+      "observed": ["crepe-reference", "pyin-reference"],
       "realBackendAvailable": {
         "torchcrepe": false,
         "librosa": false
@@ -143,10 +137,7 @@
     },
     "separation": {
       "simulated": "repli simulé déterministe (filtrage passe-haut, pas de séparation neuronale)",
-      "observed": [
-        "none",
-        "simulated"
-      ],
+      "observed": ["none", "simulated"],
       "realBackendAvailable": {
         "demucs": false
       }
@@ -803,13 +794,8 @@
   "aggregates": [
     {
       "f0Backend": "crepe",
-      "f0Engines": [
-        "crepe-reference"
-      ],
-      "separationEngines": [
-        "none",
-        "simulated"
-      ],
+      "f0Engines": ["crepe-reference"],
+      "separationEngines": ["none", "simulated"],
       "excerpts": 10,
       "meanPrecision": 0.9882,
       "meanRecall": 1.0,
@@ -822,13 +808,8 @@
     },
     {
       "f0Backend": "pyin",
-      "f0Engines": [
-        "pyin-reference"
-      ],
-      "separationEngines": [
-        "none",
-        "simulated"
-      ],
+      "f0Engines": ["pyin-reference"],
+      "separationEngines": ["none", "simulated"],
       "excerpts": 10,
       "meanPrecision": 0.8443,
       "meanRecall": 0.89,

@@ -103,6 +103,42 @@ describe('vérification du bundle de production (#51)', () => {
     expect(errors).toMatch(/module WASM expérimental/);
   });
 
+  it('refuse les poids et modèles Demucs/CREPE même avec des extensions variées (#71)', async () => {
+    const root = bundle();
+    for (const file of [
+      'assets/htdemucs.pt',
+      'assets/crepe.pth',
+      'assets/checkpoint.ckpt',
+      'assets/crepe.safetensors',
+      'assets/model.h5',
+      'assets/model.tflite',
+      'assets/frozen.pb',
+      'assets/weights.bin',
+      'assets/scaler.pkl',
+      'assets/scaler.pickle',
+      'assets/scaler.joblib',
+      'models/htdemucs/config.json',
+      'weights/placeholder.txt',
+      'poids/demucs.txt',
+      'checkpoints/crepe.txt',
+    ]) {
+      mkdirSync(join(root, file, '..'), { recursive: true });
+      writeFileSync(join(root, file), 'poids');
+    }
+    const result = await verifyReleaseDirectory(root, { base: '/' });
+    expect(result.ok).toBe(false);
+    const errors = result.errors.join('\n');
+    expect(errors).toMatch(/poids PyTorch/);
+    expect(errors).toMatch(/poids SafeTensors/);
+    expect(errors).toMatch(/poids TensorFlow\/Keras\/TFLite/);
+    expect(errors).toMatch(/sérialisation Python de modèle/);
+    expect(errors).toMatch(/poids de modèle binaire/);
+    expect(errors).toMatch(/dossier de modèles ou poids/);
+    expect(errors).toContain('assets/htdemucs.pt');
+    expect(errors).toContain('assets/crepe.safetensors');
+    expect(errors).toContain('models/htdemucs/config.json');
+  });
+
   it('refuse une base incohérente, un manifeste absolu ou un marqueur non résolu', async () => {
     const root = bundle('/');
     writeFileSync(

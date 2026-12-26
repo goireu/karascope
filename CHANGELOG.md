@@ -5,6 +5,61 @@ partir de la version 1.0.0 ; aucun tag n’est créé automatiquement par le dé
 
 ## [Non publié] — 2026-12-24
 
+### Création automatique de partition et garde-fous (#65 à #71)
+
+#### Ajouté
+
+- **Séparation vocale Demucs réelle optionnelle (#66)** : adaptateur CLI `demucs`/`python -m
+demucs` (modèle `htdemucs`) écrivant le stem voix et les stems `drums`/`bass`/`other`, cache
+  SHA-256 incluant le device résolu, sélection `auto`/`cpu`/`gpu`/`mps` avec repli CPU explicite,
+  `fallback`/`fallback_reason` dans le manifeste et messages français pour dépendance absente,
+  poids indisponibles, stem vide ou échec Demucs ; sondes/runners injectables pour les tests.
+- **F0 fine 25 ms (#67)** : pas par défaut 25 ms configurable de 10 à 100 ms, fenêtre 1024
+  échantillons à 16 kHz et trames centrées, `f0.csv` à timestamps exacts, tests chiffrés
+  220/440/880 Hz et glissando/vibrato à 25 ms, rapport comparatif
+  [`docs/extraction-f0-backends.md`](docs/extraction-f0-backends.md) régénéré.
+- **Segmentation et quantification fine (#68)** : hystérésis autour du demi-ton contre le vibrato,
+  filtre médian, durée minimale, fusion de trou court (50 ms par défaut) préservant les notes
+  répétées séparées, grille `--grid-ms`, confiance optionnelle par note dans le schéma
+  `chart.json` (miroir Python + `validateChart`), métriques de durées/confiance/notes hors
+  voisement dans `summary.json` et le manifeste.
+- **Commande de bout en bout `auto-chart` (#69)** : mot-clé `auto-chart` (et alias
+  `--auto-chart`), point d’entrée `auto-chart`, progression `[1/4]`–`[4/4]`, options françaises
+  et codes de sortie 0/1/2, `report.md` lisible, manifeste enrichi (commande, moteurs, replis,
+  sorties), tests CLI et contrat Vitest `validateChart` avec confiance.
+- **Corpus et métriques auto-chart (#70)** : corpus enrichi à **10 extraits** avec trois cas de
+  chant synthétiques (notes tenues, notes répétées, glissando), provenance/droits/annotations/
+  SHA-256, script `evaluate_auto_chart.py` mesurant à 25 ms précision, rappel, F1, erreurs de
+  début/fin et stabilité de hauteur, seuils proposés et distinction des moteurs ; rapports
+  versionnés [`docs/auto-chart-validation.md`](docs/auto-chart-validation.md) et
+  [`docs/auto-chart-validation.json`](docs/auto-chart-validation.json).
+- **Documentation et garde-fous (#71)** : guide français complet
+  [`docs/auto-chart.md`](docs/auto-chart.md) (prérequis, extras sans casser le mode stdlib,
+  commande, options 25 ms/séparation/device, tutoriel exécuté, import Karascope, licences des
+  codes et poids, droits des audios/paroles, dépannage, limites), mises à jour README,
+  `tools/chart/README.md`, `corpus/README.md`, `docs/creating-charts.md` et
+  `docs/chart-format.md` ; `verify:release` refuse désormais aussi les poids/modèles (`.pt`,
+  `.pth`, `.ckpt`, `.safetensors`, `.h5`, `.tflite`, `.pb`, `.bin`, `.pkl`/`.pickle`, dossiers
+  `models`/`weights`/`poids`/`checkpoints`) dans `dist/`.
+
+#### Tests et validation
+
+- Suite Python stdlib (`python3 tools/chart/run_tests.py`, 77 tests) : séparation réelle simulée
+  par injection, cache/MPS/GPU, F0 25 ms, segmentation notes tenues/répétées/vibrato/glissando,
+  CLI `auto-chart`, corpus, cohérence et absence de NaN/Inf des rapports versionnés, guide et
+  chemins documentaires.
+- Contrat TypeScript/Vitest étendu (`src/song/extractionContract.test.ts`) : `chart.json`
+  produit par `auto-chart` accepté par `validateChart`, `confidence` optionnelle validée.
+
+#### Limites et validations non effectuées
+
+- `uv` est absent : les commandes `uv run ...` n’ont pas été exécutées.
+- Les vrais backends Demucs `htdemucs`, torchcrepe et librosa.pyin, les poids, téléchargements
+  réseau, GPU CUDA et MPS réels ne sont pas disponibles ici ; les mesures portent sur les moteurs
+  déterministes `crepe-reference`/`pyin-reference` et le repli simulé `simulated`.
+- Aucun enregistrement humain réel sous droits ni annotation manuelle ; le corpus reste
+  majoritairement synthétique et les seuils sont à recalibrer sur audio réel.
+
 ### Import SRT et filtrage des paroles
 
 #### Ajouté

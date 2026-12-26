@@ -140,7 +140,13 @@ describe('contrat extraction CLI → validateur applicatif (#55)', () => {
     expect(manifest.f0.engine).toBe('crepe-reference');
     expect(manifest.separation.engine).toBe('simulated');
     expect(manifest.outputs.map((output) => output.kind)).toEqual(
-      expect.arrayContaining(['chart-json', 'f0-csv', 'summary-json', 'report-markdown', 'manifest-json']),
+      expect.arrayContaining([
+        'chart-json',
+        'f0-csv',
+        'summary-json',
+        'report-markdown',
+        'manifest-json',
+      ]),
     );
     expect(readFileSync(join(out, 'report.md'), 'utf8')).toContain('Rapport auto-chart');
   });

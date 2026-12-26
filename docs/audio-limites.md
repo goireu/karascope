@@ -93,3 +93,13 @@ assumées de la détection YIN/McLeod.
   et les correctifs de compatibilité Safari (voir `safari-compatibilite.md`).
 - Aucune donnée audio ne quitte le navigateur : pas de backend, pas de télémétrie, pas de service
   tiers.
+
+## Extraction de partition hors application (`tools/chart`)
+
+Les limites ci-dessus concernent le moteur audio **dans le navigateur**. La création automatique
+de partition via la CLI locale `auto-chart` a ses propres limites (corpus synthétique, voix mixée,
+chœurs, fausses notes, instruments graves, notes legato identiques, glissandos lents, vrais
+modèles/poids/GPU non vérifiés ici) : voir [`docs/auto-chart.md`](auto-chart.md),
+[`docs/auto-chart-validation.md`](auto-chart-validation.md) et
+[`docs/creating-charts.md`](creating-charts.md). Aucun code de cette CLI ni aucun modèle n’entre
+dans le bundle web.

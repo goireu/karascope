@@ -62,9 +62,9 @@ optionnel accepte davantage de formats quand il est installé.
 ### 3.2 Lancer l’extraction
 
 ```bash
-python3 tools/chart/extract.py \
+python3 tools/chart/extract.py auto-chart \
   tools/chart/corpus/audio/melodie-trois-notes.wav \
-  --out sortie/trois-notes \
+  --out sortie/trois-notes-auto \
   --separation none \
   --backend crepe \
   --title "Mélodie de test" \
@@ -72,15 +72,16 @@ python3 tools/chart/extract.py \
   --credits "Signal synthétique généré localement (aucun droit tiers)."
 ```
 
-Sortie observée le 24/12/2026 (l’en-tête `[INFO]` et la progression sont sur stderr, le résumé sur
-stdout) :
+Sortie observée le 26/12/2026 (les journaux `[INFO]`/`[WARNING]` et la progression sont sur
+stderr, le résumé sur stdout) :
 
 ```text
+[WARNING] torchcrepe indisponible : moteur déterministe intégré crepe-reference utilisé (pas de réseau neuronal).
 [1/4] Séparation de la voix (stem)
 [2/4] Extraction F0 et courbe de confiance
 [3/4] Quantification en notes cibles
 [4/4] Export de chart.json, f0.csv et résumé
-Résumé : 3 note(s), durée 3.000 s ; voisement >= 0.50, durée min 80 ms, filtre médian 50 ms, fusion trou <= 80 ms.
+Résumé : 3 note(s), durée 3.000 s ; résolution 25 ms, voisement >= 0.50, durée min 80 ms, filtre médian 50 ms, fusion trou <= 50 ms.
 ```
 
 Si `torchcrepe` ou `librosa` ne sont pas installés, la CLI le signale et utilise le moteur
@@ -88,17 +89,20 @@ déterministe intégré (`crepe-reference` ou `pyin-reference`) : le manifeste n
 avoir utilisé le réseau de neurones. Pour un vrai enregistrement mixé, installez les extras
 (`uv sync --extra demucs --extra crepe`) puis utilisez `--separation demucs` ; sans Demucs,
 `--separation auto` bascule explicitement sur le backend simulé et l’écrit dans le journal et
-`manifest.json`.
+`manifest.json`. Le guide complet d’installation, les options avancées et le dépannage sont dans
+[`docs/auto-chart.md`](auto-chart.md).
 
 ### 3.3 Lire les fichiers produits
 
-Dans `sortie/trois-notes/` :
+Dans `sortie/trois-notes-auto/` :
 
-- `chart.json` : partition conforme au schéma 1, prête pour l’import Karascope ;
-- `f0.csv` : courbe brute `t,hz,confiance` (pas de 10 ms) pour le diagnostic ;
-- `summary.json` : nombre de notes, durée et paramètres de quantification ;
+- `chart.json` : partition conforme au schéma 1, prête pour l’import Karascope, avec confiance
+  optionnelle par note ;
+- `f0.csv` : courbe brute `t,hz,confiance` (pas de 25 ms par défaut) pour le diagnostic ;
+- `summary.json` : nombre de notes, durée, résolution et paramètres de quantification ;
+- `report.md` : rapport lisible des étapes, moteurs, replis et limites ;
 - `manifest.json` : options, moteurs, étapes, sorties et empreintes ;
-- éventuellement le stem voix ou le cache de séparation.
+- éventuellement le stem voix, les stems Demucs ou le cache de séparation.
 
 Le `chart.json` obtenu contient `schemaVersion: 1`, `id: "melodie-trois-notes"`,
 `title: "Mélodie de test"`, `duration: 3.0` et trois notes :
@@ -110,9 +114,9 @@ Le `chart.json` obtenu contient `schemaVersion: 1`, `id: "melodie-trois-notes"`,
   "title": "Mélodie de test",
   "duration": 3.0,
   "notes": [
-    { "start": 0.0, "end": 0.825, "midi": 57 },
-    { "start": 0.975, "end": 1.825, "midi": 60 },
-    { "start": 1.975, "end": 2.825, "midi": 64 }
+    { "start": 0.0, "end": 0.8375, "midi": 57, "confidence": 0.9909 },
+    { "start": 0.9625, "end": 1.8375, "midi": 60, "confidence": 0.9789 },
+    { "start": 1.9625, "end": 2.8375, "midi": 64, "confidence": 0.9764 }
   ],
   "artist": "Synthétique",
   "credits": "Signal synthétique généré localement (aucun droit tiers)."
@@ -123,7 +127,7 @@ Le `chart.json` obtenu contient `schemaVersion: 1`, `id: "melodie-trois-notes"`,
 
 1. Ouvrez Karascope, puis **Import**.
 2. Déposez l’audio correspondant (ou l’audio original si votre `chart.json` a été créé sur ce même
-   fichier), ajoutez `sortie/trois-notes/chart.json` et éventuellement un fichier LRC.
+   fichier), ajoutez `sortie/trois-notes-auto/chart.json` et éventuellement un fichier LRC.
 3. Vérifiez que la partition s’affiche sans erreur de validation, puis enregistrez.
 
 Le même contrat est vérifié automatiquement par
@@ -148,9 +152,13 @@ inventé. Vérifiez que les paroles sont libres ou autorisées avant tout partag
 | -------------------------------------------- | ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------ |
 | `--backend crepe` / `pyin`                   | Choix du backend F0                              | Comparer sur votre extrait ; `crepe-reference` est plus stable sur nos signaux à harmoniques, `pyin` dépend de la source |
 | `--separation auto/demucs/provided/none`     | Isole ou non la voix                             | `provided --stem voix.wav` si vous avez déjà la voix ; `demucs` pour un mix réel                                         |
-| `--device cpu/gpu/auto`                      | Matériel de calcul                               | `gpu` si CUDA/MPS disponible ; sinon repli CPU expliqué                                                                  |
+| `--device auto/cpu/gpu/mps`                  | Matériel de calcul                               | `gpu` si CUDA ou `mps` sur Apple Silicon ; sinon repli CPU expliqué                                                      |
+| `--hop-ms`                                   | Pas F0 (25 ms par défaut, 10–100 ms)             | Baisser pour plus de finesse si l’audio est propre ; augmenter pour accélérer                                            |
 | `--min-voicing`                              | Confiance minimale de voisement (0,5 par défaut) | Monter à 0,6–0,65 pour réduire le bruit, au risque de perdre des notes faibles                                           |
 | `--min-duration-ms`                          | Durée minimale d’une note (80 ms par défaut)     | 100–120 ms pour supprimer des notes parasites                                                                            |
+| `--median-filter-ms`, `--hysteresis-cents`   | Lissage anti-vibrato                             | Ajuster si un vibrato large fragmente une note tenue                                                                     |
+| `--bridge-gap-ms`                            | Fusion d’un trou court de même hauteur           | `0` pour préserver des notes répétées très rapprochées                                                                   |
+| `--grid-ms`                                  | Grille d’arrondi des bornes (`0` par défaut)     | `25` ou `50` pour des bornes calées sur une grille fine                                                                  |
 | `--fmin` / `--fmax`                          | Bornes F0 (65–1200 Hz par défaut)                | Voix très grave : baisser `fmin` avec prudence ; sifflets : monter `fmax`                                                |
 | `--cache-dir`, `--no-cache`, `--purge-cache` | Gestion du cache des stems                       | Réutiliser un stem ; `--purge-cache` libère l’espace                                                                     |
 | `--include-pitch-curve`                      | Ajoute `pitchCurve` à `chart.json`               | Diagnostic ou affichage de la courbe dans la session                                                                     |
@@ -204,28 +212,33 @@ Le contrat complet et les erreurs françaises fréquentes sont dans
 | `Le dossier de sortie est invalide`                             | `--out` pointe sur un fichier existant                  | Choisir un dossier ou supprimer le fichier                                                          |
 | Partition importée refusée                                      | Clé inconnue, notes triées/trop longues, `end <= start` | Comparer avec `docs/chart-format.md` et corriger les chemins signalés                               |
 
-## 7. Limites et seuils de confiance issus du rapport #56
+## 7. Limites et seuils de confiance issus des rapports #56 et #70
 
-Le rapport versionné [`docs/extraction-validation.md`](extraction-validation.md) évalue
-7 extraits (démo « Au clair de la lune » + 6 signaux synthétiques) avec appariement à **±50 cents**
-et **±100 ms** ; ses résultats détaillés par extrait, backend et réglage sont dans
-[`docs/extraction-validation.json`](extraction-validation.json). Points à retenir :
+Le rapport auto-chart à **25 ms** [`docs/auto-chart-validation.md`](auto-chart-validation.md)
+(JSON [`docs/auto-chart-validation.json`](auto-chart-validation.json)) évalue les **10 extraits**
+libres de droits du corpus enrichi (démo « Au clair de la lune » + 9 signaux synthétiques :
+notes tenues, répétées, vibrato, glissando, harmoniques, silence/bruit, voix mixée) avec
+appariement à **±50 cents** et **±100 ms**. L’ancien rapport [`docs/extraction-validation.md`](extraction-validation.md)
+(7 extraits, plusieurs réglages) reste versionné pour l’historique. Points à retenir :
 
 - **Seuils proposés** (à recalibrer sur audio réel) : extraction recommandée comme brouillon si
   **F1 ≥ 0,85, précision ≥ 0,80 et rappel ≥ 0,80** (avec relecture) ; **relecture manuelle
   obligatoire** si F1 ≥ 0,65 sans tous les critères ; **extraction non recommandée** si F1 < 0,65.
-- Sur le corpus synthétique, le moteur `crepe-reference` obtient un F1 moyen de **0,985**
-  (précision 0,973, rappel 1,000) ; `pyin-reference` obtient **0,803** en réglage par défaut
-  (0,813 en strict), avec un échec net sur l’extrait voix mixée + instruments graves.
-- La démo « Au clair de la lune » sert de cas de référence : `crepe-reference` obtient précision
-  0,811 / rappel 1,000 / F1 0,895 (des notes d’intro/accompagnement sont comptées à tort), tandis
-  que `pyin-reference` descend à F1 0,621 (0,692 en strict) à cause des harmoniques et de la basse.
+- Sur le corpus enrichi à 25 ms, `crepe-reference` obtient un **F1 moyen de 0,994** (précision
+  0,988, rappel 1,000, erreur moyenne de début 14,2 ms, de fin 18,7 ms, hauteur médiane 4,1 cents) ;
+  `pyin-reference` obtient **0,859** (précision 0,844, rappel 0,890), tiré vers le bas par la démo
+  mixée et l’extrait voix mixée + accompagnement sans séparation neuronale réelle.
+- La démo « Au clair de la lune » sert de cas de référence : avec le seul repli simulé,
+  `crepe-reference` obtient précision 0,882 / rappel 1,000 / F1 0,938 (34 notes estimées pour 30
+  notes de référence), tandis que `pyin-reference` obtient F1 0,593 (précision 0,443) à cause des
+  harmoniques et de la basse.
 - **Voix mixée** : sans séparation réelle (ou si Demucs se trompe), la batterie et les instruments
   masquent ou décalent la mélodie.
 - **Chœurs et voix multiples** : l’extraction mono-hauteur saute d’une voix à l’autre ou produit
   une moyenne sans sens musical.
 - **Fausses notes et ornements** : une note volontairement fausse est transcrite telle quelle ; les
-  glissades rapides sont approximées.
+  glissades rapides sont approximées. Les notes répétées séparées par un silence suffisant sont
+  conservées ; deux notes legato identiques sans coupure restent indiscernables.
 - **Instruments graves** : basse, contrebasse ou accords sous ~150 Hz peuvent être pris pour la
   voix, surtout sans séparation ou avec pYIN.
 - **Validation incomplète** : le corpus est majoritairement synthétique ; les vrais Demucs,

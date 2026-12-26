@@ -51,7 +51,8 @@ Deux notes peuvent se chevaucher légèrement ; seul l’ordre de leurs `start` 
 optionnel `confidence`, ajouté par la CLI d’extraction (`tools/chart`), indique la confiance
 moyenne de la note ; il est ignoré par la session et reste facultatif pour les partitions
 manuelles ou MIDI. La résolution temporelle et les paramètres de quantification sont reportés
-dans `summary.json` et `manifest.json`, pas dans `chart.json`.
+dans `summary.json` et `manifest.json`, pas dans `chart.json`. Voir le guide
+[`docs/auto-chart.md`](auto-chart.md) pour la création automatique de partition et l’import.
 
 ### Paroles dans la partition (`lyrics[]`)
 
@@ -174,6 +175,7 @@ Réglages ; elle ne remplace jamais la partition ni la voix mesurée.
 | Mots non triés                            | `lyrics[0].words[1].start` | `les mots doivent être triés par heure de début croissante.`                      |
 | `hz` nul ou négatif                       | `pitchCurve[0].hz`         | `doit être strictement positif.`                                                  |
 | Courbe F0 non triée                       | `pitchCurve[1].t`          | `les points F0 doivent être triés par temps croissant.`                           |
+| `confidence` de note hors `[0, 1]`        | `notes[0].confidence`      | `doit être compris entre 0 et 1.`                                                 |
 | `confidence` hors `[0, 1]`                | `pitchCurve[0].confidence` | `doit être compris entre 0 et 1.`                                                 |
 | Durée du chart > audio (+ 0,05 s tolérés) | —                          | `La partition annonce une durée de … s alors que l'audio décodé ne dure que … s.` |
 
