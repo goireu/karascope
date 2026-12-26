@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "karascope-chart"
-version = "0.1.0"
+version = "0.2.0"
 description = "Chaîne CLI locale d'extraction de mélodie vers chart.json pour Karascope (hors application web)."
 readme = "tools/chart/README.md"
 requires-python = ">=3.11"
@@ -26,6 +26,7 @@ all = [
 
 [project.scripts]
 extract = "karascope_chart.cli:main"
+auto-chart = "karascope_chart.cli:main"
 evaluate-charts = "karascope_chart.evaluate:main"
 
 [tool.setuptools]

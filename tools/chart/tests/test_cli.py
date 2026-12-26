@@ -7,8 +7,149 @@ from pathlib import Path
 
 from support import run_cli, sine_samples, write_wav
 
+from karascope_chart.chart import validate_chart_dict
+
 
 class CliSkeletonTests(unittest.TestCase):
+    def test_auto_chart_help_version_and_errors(self) -> None:
+        help_result = run_cli(["auto-chart", "--help"])
+        self.assertEqual(help_result.returncode, 0, help_result.stderr)
+        self.assertIn("auto-chart", help_result.stdout)
+        self.assertIn("--hop-ms", help_result.stdout)
+        self.assertIn("défaut : 25", help_result.stdout)
+        self.assertIn("auto-chart audio.wav --out sortie", help_result.stdout)
+        version = run_cli(["auto-chart", "--version"])
+        self.assertEqual(version.returncode, 0)
+        self.assertIn("0.2.0", version.stdout)
+        self.assertIn("karascope-chart", version.stdout)
+        missing_out = run_cli(["auto-chart", "audio.wav"])
+        self.assertEqual(missing_out.returncode, 2)
+        self.assertIn("arguments obligatoires manquants", missing_out.stderr)
+        unknown = run_cli(["auto-chart", "audio.wav", "--out", "x", "--option-inconnue"])
+        self.assertEqual(unknown.returncode, 2)
+        self.assertIn("option inconnue", unknown.stderr)
+
+    def test_auto_chart_end_to_end_deterministic_artifacts_and_report(self) -> None:
+        from support import TOOLS_DIR
+
+        audio = TOOLS_DIR / "corpus" / "audio" / "melodie-trois-notes.wav"
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            lyrics = root / "paroles.lrc"
+            lyrics.write_text("[00:00.10]La la la\n", encoding="utf-8")
+            out = root / "sortie-auto"
+            result = run_cli(
+                [
+                    "auto-chart",
+                    str(audio),
+                    "--out",
+                    str(out),
+                    "--separation",
+                    "auto",
+                    "--device",
+                    "cpu",
+                    "--backend",
+                    "crepe",
+                    "--hop-ms",
+                    "25",
+                    "--title",
+                    "Mélodie auto",
+                    "--artist",
+                    "Synthétique",
+                    "--id",
+                    "melodie-auto",
+                    "--credits",
+                    "Signal synthétique libre de droits",
+                    "--lyrics",
+                    str(lyrics),
+                    "--cache-dir",
+                    str(root / "cache"),
+                ]
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            for index in range(1, 5):
+                self.assertIn(f"[{index}/4]", result.stderr)
+            self.assertNotIn("\r", result.stderr)
+            self.assertIn("Résumé : 3 note(s)", result.stdout)
+            chart = json.loads((out / "chart.json").read_text(encoding="utf-8"))
+            self.assertEqual(validate_chart_dict(chart), [])
+            self.assertEqual(chart["id"], "melodie-auto")
+            self.assertEqual(chart["title"], "Mélodie auto")
+            self.assertEqual(chart["artist"], "Synthétique")
+            self.assertEqual(chart["duration"], 3.0)
+            self.assertEqual(len(chart["notes"]), 3)
+            for note in chart["notes"]:
+                self.assertIn("confidence", note)
+            self.assertEqual(chart["lyrics"], [{"start": 0.1, "text": "La la la"}])
+            f0_lines = (out / "f0.csv").read_text(encoding="utf-8").splitlines()
+            self.assertEqual(f0_lines[0], "t,hz,confiance")
+            self.assertIn("0.025000", f0_lines[2])
+            summary = json.loads((out / "summary.json").read_text(encoding="utf-8"))
+            self.assertEqual(summary["resolutionMs"], 25.0)
+            self.assertEqual(summary["notesWithoutVoicedFrames"], 0)
+            manifest = json.loads((out / "manifest.json").read_text(encoding="utf-8"))
+            self.assertEqual(manifest["command"], "auto-chart")
+            self.assertEqual(manifest["options"]["hopMs"], 25.0)
+            self.assertEqual(manifest["f0"]["engine"], "crepe-reference")
+            self.assertEqual(manifest["f0"]["engineKind"], "deterministic-reference")
+            self.assertTrue(manifest["f0"]["fallback"])
+            self.assertEqual(manifest["separation"]["engine"], "simulated")
+            self.assertTrue(manifest["separation"]["fallback"])
+            self.assertTrue(manifest["separation"]["fallback_reason"])
+            self.assertEqual([step["id"] for step in manifest["steps"]], ["separation", "f0", "quantization", "export"])
+            self.assertTrue(all(step["status"] == "completed" for step in manifest["steps"]))
+            output_kinds = {output["kind"] for output in manifest["outputs"]}
+            self.assertTrue(
+                {"voice-stem", "f0-csv", "chart-json", "summary-json", "report-markdown", "manifest-json"}
+                <= output_kinds
+            )
+            report = (out / "report.md").read_text(encoding="utf-8")
+            for expected in (
+                "# Rapport auto-chart",
+                "## Étapes et moteurs",
+                "## Métriques de segmentation",
+                "## Fichiers produits",
+                "## Replis, avertissements et limites",
+                "crepe-reference",
+                "simulated",
+                "Repli de séparation explicite",
+                "pas de séparation neuronale",
+            ):
+                self.assertIn(expected, report)
+            for path in (out / "chart.json", out / "f0.csv", out / "summary.json", out / "report.md", out / "manifest.json"):
+                self.assertTrue(path.is_file(), path)
+
+    def test_auto_chart_dry_run_plans_without_processing(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            audio = root / "audio.wav"
+            write_wav(audio, sine_samples(440, 0.4))
+            out = root / "plan"
+            result = run_cli(
+                [
+                    "auto-chart",
+                    str(audio),
+                    "--out",
+                    str(out),
+                    "--dry-run",
+                    "--separation",
+                    "simulated",
+                    "--hop-ms",
+                    "30",
+                    "--title",
+                    "Plan",
+                ]
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            manifest = json.loads((out / "manifest.json").read_text(encoding="utf-8"))
+            self.assertEqual(manifest["command"], "auto-chart")
+            self.assertEqual(manifest["options"]["hopMs"], 30.0)
+            self.assertEqual(manifest["options"]["title"], "Plan")
+            self.assertTrue(all(step["status"] == "planned" for step in manifest["steps"]))
+            self.assertFalse((out / "chart.json").exists())
+            self.assertFalse((out / "f0.csv").exists())
+            self.assertFalse((out / "report.md").exists())
+
     def test_help_lists_options_and_example(self) -> None:
         result = run_cli(["--help"])
         self.assertEqual(result.returncode, 0, result.stderr)

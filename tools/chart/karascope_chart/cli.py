@@ -39,13 +39,22 @@ def build_manifest(
         "schemaVersion": 1,
         "tool": TOOL_NAME,
         "version": __version__,
+        "command": config.command,
         "input": {
             "audio": str(config.audio),
             "sha256": audio_sha256,
             "duration": round(audio_duration, 6),
+            "title": config.title,
+            "artist": config.artist,
+            "id": config.song_id,
+            "credits": config.credits,
         },
         "options": {
             "lyrics": str(config.lyrics) if config.lyrics else None,
+            "title": config.title,
+            "artist": config.artist,
+            "id": config.song_id,
+            "credits": config.credits,
             "backend": config.backend,
             "separation": config.separation,
             "model": config.model,
@@ -90,6 +99,16 @@ def planned_steps(status: str = "pending") -> list[dict[str, Any]]:
 
 
 def log_options(logger: Any, config: ExtractionConfig) -> None:
+    logger.info("Commande : %s", config.command)
+    logger.info(
+        "Entrée et options : audio=%s sortie=%s titre=%s artiste=%s id=%s paroles=%s",
+        config.audio,
+        config.out,
+        config.title or "(défaut)",
+        config.artist or "(aucun)",
+        config.song_id or "(défaut)",
+        config.lyrics or "(aucune)",
+    )
     logger.info(
         "Options : backend=%s séparation=%s modèle=%s device=%s cache=%s (dossier %s) "
         "fmin=%s fmax=%s hop=%.1f ms voisement>=%.2f durée>=%.0f ms grille=%s ms",
@@ -106,6 +125,120 @@ def log_options(logger: Any, config: ExtractionConfig) -> None:
         config.min_duration_ms,
         config.grid_ms,
     )
+
+
+def render_run_report(
+    *,
+    config: ExtractionConfig,
+    info: Any,
+    audio_sha256: str,
+    separation: Any,
+    f0_result: Any,
+    f0_details: dict[str, Any],
+    quantized: Any,
+    chart_path: Path,
+    f0_path: Path,
+    summary_path: Path,
+    manifest_path: Path,
+    report_path: Path,
+) -> str:
+    separation_engine = separation.engine
+    fallback_lines: list[str] = []
+    if getattr(separation, "fallback", False):
+        fallback_lines.append(
+            f"- Repli de séparation explicite : {separation.fallback_reason or 'Demucs indisponible'} "
+            f"(moteur réellement utilisé : `{separation_engine}`, pas de séparation neuronale)."
+        )
+    if separation.engine == "simulated" and config.separation in ("auto", "simulated"):
+        fallback_lines.append(
+            "- Le moteur `simulated` applique un filtrage passe-haut déterministe ; il ne remplace pas Demucs."
+        )
+    if f0_result.engine.endswith("-reference"):
+        fallback_lines.append(
+            f"- Backend F0 demandé `{config.backend}` : moteur déterministe intégré `{f0_result.engine}` "
+            "utilisé car le moteur réel n'est pas installé."
+        )
+    lines = [
+        "# Rapport auto-chart",
+        "",
+        "Rapport lisible généré avec les artefacts de la commande `auto-chart` (Karascope, hors web).",
+        "",
+        "## Entrée",
+        "",
+        f"- Audio : `{config.audio}` ({info.duration:.3f} s, {info.sample_rate} Hz, {info.channels} canal/canaux)",
+        f"- Empreinte SHA-256 : `{audio_sha256}`",
+        f"- Titre : {config.title or 'dérivé du nom de fichier'}",
+        f"- Artiste : {config.artist or '—'}",
+        f"- Identifiant : {config.song_id or 'dérivé du nom de fichier'}",
+        f"- Paroles : `{config.lyrics}`" if config.lyrics else "- Paroles : aucune",
+        "",
+        "## Étapes et moteurs",
+        "",
+        "1. **Séparation** : mode demandé `%s`, moteur `%s`, device demandé `%s`, device utilisé `%s`, cache %s."
+        % (
+            config.separation,
+            separation.engine,
+            separation.device_requested,
+            separation.device_used or "—",
+            "réutilisé" if separation.cache_hit else "non réutilisé",
+        ),
+        "2. **F0** : backend demandé `%s`, backend `%s`, moteur `%s`, %d trame(s) dont %d voisée(s), pas %g ms, fenêtre %d échantillons."
+        % (
+            f0_result.backend_requested,
+            f0_result.backend,
+            f0_result.engine,
+            len(f0_result.frames),
+            int(f0_details["voicedFrames"]),
+            f0_result.hop_ms,
+            f0_result.frame_size,
+        ),
+        "3. **Segmentation/quantification** : %d note(s), résolution %s ms, paramètres %s."
+        % (
+            len(quantized.notes),
+            quantized.summary.get("resolutionMs", "—"),
+            json.dumps(quantized.summary.get("parameters", {}), ensure_ascii=False, sort_keys=True),
+        ),
+        "4. **Export** : `chart.json`, `f0.csv`, `summary.json`, `report.md`, `manifest.json`.",
+        "",
+        "## Métriques de segmentation",
+        "",
+        f"- Notes : {quantized.summary['notesCount']}",
+        f"- Durées : min {quantized.summary.get('minNoteDurationMs', 0)} ms, max {quantized.summary.get('maxNoteDurationMs', 0)} ms, moyenne {quantized.summary.get('meanDurationMs', 0)} ms",
+        f"- Confiance moyenne des notes : {quantized.summary.get('meanConfidence', 0)}",
+        f"- Notes sans trame voisée source : {quantized.summary.get('notesWithoutVoicedFrames', 0)}",
+        "",
+        "## Fichiers produits",
+        "",
+        f"- `{chart_path}`",
+        f"- `{f0_path}`",
+        f"- `{summary_path}`",
+        f"- `{report_path}`",
+        f"- `{manifest_path}`",
+        f"- Stem voix : `{separation.stem_path}`",
+    ]
+    if getattr(separation, "stems", None):
+        lines.append("- Stems : " + ", ".join(f"`{name}`=`{path}`" for name, path in separation.stems.items()))
+    lines.extend(
+        [
+            "",
+            "## Replis, avertissements et limites",
+            "",
+        ]
+    )
+    if fallback_lines:
+        lines.extend(fallback_lines)
+    else:
+        lines.append("- Aucun repli de moteur enregistré pour cette exécution.")
+    for warning in list(getattr(separation, "warnings", [])) + list(f0_result.warnings):
+        lines.append(f"- Avertissement : {warning}")
+    lines.extend(
+        [
+            "- Le `chart.json` reste à relire (notes parasites, silences, paroles) avant tout partage.",
+            "- Les vrais backends Demucs/torchcrepe/librosa.pyin, les poids et le GPU ne sont utilisés que s'ils sont installés ; sinon les moteurs déterministes indiqués ci-dessus sont appliqués.",
+            "",
+        ]
+    )
+    return "\n".join(lines)
 
 
 def run_extraction(config: ExtractionConfig, logger: Any) -> int:
@@ -184,6 +317,8 @@ def run_extraction(config: ExtractionConfig, logger: Any) -> int:
         "backendRequested": f0_result.backend_requested,
         "backend": f0_result.backend,
         "engine": f0_result.engine,
+        "engineKind": "real" if f0_result.engine in ("torchcrepe", "librosa.pyin") else "deterministic-reference",
+        "fallback": f0_result.engine.endswith("-reference"),
         "frames": len(f0_result.frames),
         "voicedFrames": voiced_count,
         "elapsedSeconds": round(f0_result.elapsed_seconds, 6),
@@ -245,6 +380,23 @@ def run_extraction(config: ExtractionConfig, logger: Any) -> int:
         }
     )
     write_json(summary_path, summary)
+    report_path = config.out / "report.md"
+    manifest_path = config.out / "manifest.json"
+    report_text = render_run_report(
+        config=config,
+        info=info,
+        audio_sha256=audio_sha256,
+        separation=separation,
+        f0_result=f0_result,
+        f0_details=f0_details,
+        quantized=quantized,
+        chart_path=chart_path,
+        f0_path=f0_path,
+        summary_path=summary_path,
+        manifest_path=manifest_path,
+        report_path=report_path,
+    )
+    report_path.write_text(report_text, encoding="utf-8")
     summary_line = format_summary(quantized.summary)
     print(summary_line, flush=True)
 
@@ -273,7 +425,10 @@ def run_extraction(config: ExtractionConfig, logger: Any) -> int:
         "status": "completed",
         "details": {
             "chart": str(chart_path),
+            "f0Csv": str(f0_path),
             "summary": str(summary_path),
+            "report": str(report_path),
+            "manifest": str(manifest_path),
             "notesCount": len(quantized.notes),
             "pitchCurveIncluded": quantized.pitch_curve is not None,
             "validatedBy": "karascope-chart/validation-schema-1",
@@ -284,7 +439,12 @@ def run_extraction(config: ExtractionConfig, logger: Any) -> int:
         {"path": str(f0_path), "kind": "f0-csv"},
         {"path": str(chart_path), "kind": "chart-json"},
         {"path": str(summary_path), "kind": "summary-json"},
+        {"path": str(report_path), "kind": "report-markdown"},
+        {"path": str(manifest_path), "kind": "manifest-json"},
     ]
+    for stem_name, stem_file in getattr(separation, "stems", {}).items():
+        if str(stem_file) != str(separation.stem_path):
+            outputs.append({"path": str(stem_file), "kind": f"stem-{stem_name}"})
     manifest = build_manifest(
         config,
         audio_duration=info.duration,
@@ -298,8 +458,8 @@ def run_extraction(config: ExtractionConfig, logger: Any) -> int:
             "summary": summary_line,
         },
     )
-    write_json(config.out / "manifest.json", manifest)
-    logger.info("Manifeste écrit dans %s", config.out / "manifest.json")
+    write_json(manifest_path, manifest)
+    logger.info("Rapport écrit dans %s ; manifeste écrit dans %s", report_path, manifest_path)
     return 0
 
 

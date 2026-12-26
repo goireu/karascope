@@ -98,6 +98,53 @@ describe('contrat extraction CLI → validateur applicatif (#55)', () => {
     expect(summary.parameters.minNoteMs).toBe(80);
   });
 
+  it('produit un chart auto-chart avec notes confiantes accepté par validateChart (#69)', () => {
+    const root = createTempDir();
+    const audio = join(root, 'auto-chart.wav');
+    writeSineWav(audio, 440, 0.8);
+    const out = join(root, 'sortie-auto-chart');
+    runExtract([
+      'auto-chart',
+      audio,
+      '--out',
+      out,
+      '--separation',
+      'auto',
+      '--device',
+      'cpu',
+      '--backend',
+      'crepe',
+      '--title',
+      'Contrat auto-chart',
+      '--artist',
+      'Synthétique',
+    ]);
+    const chart = JSON.parse(readFileSync(join(out, 'chart.json'), 'utf8')) as unknown;
+    const validated = validateChart(chart);
+    expect(validated.ok).toBe(true);
+    if (!validated.ok) return;
+    expect(validated.value.title).toBe('Contrat auto-chart');
+    expect(validated.value.notes).toHaveLength(1);
+    expect(validated.value.notes[0]?.midi).toBe(69);
+    const confidence = validated.value.notes[0]?.confidence ?? 0;
+    expect(confidence).toBeGreaterThan(0);
+    expect(confidence).toBeLessThanOrEqual(1);
+    const manifest = JSON.parse(readFileSync(join(out, 'manifest.json'), 'utf8')) as {
+      command: string;
+      f0: { hopMs: number; engine: string };
+      separation: { engine: string };
+      outputs: { kind: string }[];
+    };
+    expect(manifest.command).toBe('auto-chart');
+    expect(manifest.f0.hopMs).toBe(25);
+    expect(manifest.f0.engine).toBe('crepe-reference');
+    expect(manifest.separation.engine).toBe('simulated');
+    expect(manifest.outputs.map((output) => output.kind)).toEqual(
+      expect.arrayContaining(['chart-json', 'f0-csv', 'summary-json', 'report-markdown', 'manifest-json']),
+    );
+    expect(readFileSync(join(out, 'report.md'), 'utf8')).toContain('Rapport auto-chart');
+  });
+
   it('omet pitchCurve par défaut et reste valide avec des paroles LRC', () => {
     const root = createTempDir();
     const audio = join(root, 'sans-courbe.wav');

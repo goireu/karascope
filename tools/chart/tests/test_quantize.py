@@ -392,7 +392,14 @@ class QuantizeTests(unittest.TestCase):
             self.assertTrue(all(step["status"] == "completed" for step in manifest["steps"]))
             self.assertEqual(
                 {output["kind"] for output in manifest["outputs"]},
-                {"voice-stem", "f0-csv", "chart-json", "summary-json"},
+                {
+                    "voice-stem",
+                    "f0-csv",
+                    "chart-json",
+                    "summary-json",
+                    "report-markdown",
+                    "manifest-json",
+                },
             )
             self.assertTrue((out / "f0.csv").is_file())
 

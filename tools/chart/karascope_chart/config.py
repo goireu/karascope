@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -20,10 +21,25 @@ DEFAULT_CACHE_DIR = Path(
 ) / "karascope-chart"
 
 
+class FrenchArgumentParser(argparse.ArgumentParser):
+    """ArgumentParser avec messages d'erreur français tout en gardant les codes standards."""
+
+    def error(self, message: str) -> None:  # type: ignore[override]
+        translated = (
+            message.replace("the following arguments are required", "arguments obligatoires manquants")
+            .replace("unrecognized arguments", "option inconnue")
+            .replace("invalid choice", "choix invalide (invalid choice)")
+            .replace("expected one argument", "une valeur est attendue")
+        )
+        self.print_usage(sys.stderr)
+        self.exit(2, f"{self.prog}: erreur : {translated}\n")
+
+
 @dataclass
 class ExtractionConfig:
     audio: Path
     out: Path
+    command: str = "auto-chart"
     lyrics: Path | None = None
     title: str | None = None
     artist: str | None = None
@@ -53,17 +69,21 @@ class ExtractionConfig:
     segment_seconds: float = 10.0
 
 
-def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(
-        prog="extract",
+def build_parser(mode: str | None = None) -> argparse.ArgumentParser:
+    parser = FrenchArgumentParser(
+        prog="extract auto-chart" if mode == "auto-chart" else "extract",
         description=(
-            "Extrait une mélodie mono-hauteur vers chart.json et f0.csv, localement, "
-            "sans compte ni service externe. L'outil vit dans tools/chart et n'est jamais "
-            "embarqué dans l'application web Karascope."
+            "Commande auto-chart : isole la voix (Demucs réel optionnel ou repli simulé explicite), "
+            "extrait la courbe F0 fine (25 ms par défaut), segmente les notes et produit chart.json, "
+            "f0.csv, summary.json, report.md et manifest.json, localement, sans compte ni service "
+            "externe. Le mode direct sans le mot-clé auto-chart reste équivalent. L'outil vit dans "
+            "tools/chart et n'est jamais embarqué dans l'application web Karascope."
         ),
         epilog=(
             "Exemples :\n"
-            "  uv run extract audio.wav --out sortie\n"
+            "  python3 tools/chart/extract.py auto-chart audio.wav --out sortie\n"
+            "  uv run extract auto-chart audio.wav --out sortie --title \"Ma chanson\" --artist \"Moi\"\n"
+            "  python3 tools/chart/extract.py auto-chart audio.wav --out sortie --lyrics paroles.lrc\n"
             "  python3 tools/chart/extract.py audio.wav --out sortie --lyrics paroles.lrc\n"
             "  python3 tools/chart/extract.py voix.wav --out sortie --backend pyin --device cpu\n"
             "  python3 tools/chart/extract.py audio.wav --out sortie --separation provided --stem voix.wav\n"
@@ -74,6 +94,11 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("audio", type=Path, help="fichier audio d'entrée (WAV PCM en mode hors-ligne)")
     parser.add_argument("--out", required=True, type=Path, help="dossier de sortie (créé si besoin)")
+    parser.add_argument(
+        "--auto-chart",
+        action="store_true",
+        help="alias explicite de la commande auto-chart (le pipeline complet est déjà le comportement par défaut)",
+    )
     parser.add_argument("--lyrics", type=Path, default=None, help="fichier LRC optionnel (lignes horodatées)")
     parser.add_argument("--title", default=None, help="titre de la partition (défaut : nom du fichier)")
     parser.add_argument("--artist", default=None, help="artiste de la partition")
@@ -140,8 +165,13 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def parse_args(argv: list[str] | None = None) -> ExtractionConfig:
-    parser = build_parser()
-    namespace = parser.parse_args(argv)
+    raw = list(sys.argv[1:] if argv is None else argv)
+    invoked_mode: str | None = None
+    if raw and raw[0] == "auto-chart":
+        invoked_mode = "auto-chart"
+        raw = raw[1:]
+    parser = build_parser(invoked_mode)
+    namespace = parser.parse_args(raw)
     separation = namespace.separation
     stem = namespace.stem
     if stem is not None and separation == "auto":
@@ -149,6 +179,7 @@ def parse_args(argv: list[str] | None = None) -> ExtractionConfig:
     return ExtractionConfig(
         audio=namespace.audio,
         out=namespace.out,
+        command="auto-chart",
         lyrics=namespace.lyrics,
         title=namespace.title,
         artist=namespace.artist,
