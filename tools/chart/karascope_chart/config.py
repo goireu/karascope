@@ -12,7 +12,7 @@ from .errors import ConfigError
 
 BACKENDS = ("auto", "crepe", "pyin")
 SEPARATIONS = ("auto", "demucs", "simulated", "provided", "none")
-DEVICES = ("auto", "cpu", "gpu")
+DEVICES = ("auto", "cpu", "gpu", "mps")
 MODELS = ("htdemucs",)
 
 DEFAULT_CACHE_DIR = Path(
@@ -84,7 +84,7 @@ def build_parser() -> argparse.ArgumentParser:
         help="séparation de la voix (auto, demucs, simulated, provided ou none)",
     )
     parser.add_argument("--model", choices=MODELS, default="htdemucs", help="modèle Demucs (htdemucs uniquement)")
-    parser.add_argument("--device", choices=DEVICES, default="auto", help="matériel de calcul (auto, cpu ou gpu)")
+    parser.add_argument("--device", choices=DEVICES, default="auto", help="matériel de calcul (auto, cpu, gpu/cuda ou mps)")
     parser.add_argument("--stem", type=Path, default=None, help="stem voix déjà séparé (implique --separation provided)")
     parser.add_argument(
         "--cache-dir",

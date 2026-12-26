@@ -298,6 +298,239 @@ class SeparationTests(unittest.TestCase):
                 )
             self.assertIn("Demucs n'est pas installé", str(context.exception))
 
+
+    def _fake_demucs_runner(self, calls: list[dict], *, silent_voice: bool = False, omit_vocals: bool = False, fail: bool = False):
+        def runner(audio_path, *, model, device, stems_dir, progress=None):
+            calls.append({"audio": str(audio_path), "model": model, "device": device, "stemsDir": str(stems_dir), "progress": progress})
+            if fail:
+                raise RuntimeError("poids htdemucs introuvables hors ligne")
+            stems_dir.mkdir(parents=True, exist_ok=True)
+            produced = {}
+            if not omit_vocals:
+                vocals = stems_dir / "vocals.wav"
+                write_wav(vocals, sine_samples(440, 0.4, amplitude=0.0 if silent_voice else 0.45))
+                produced["vocals"] = vocals
+            for index, name in enumerate(("drums", "bass", "other")):
+                stem = stems_dir / f"{name}.wav"
+                write_wav(stem, sine_samples(110 + index * 37, 0.4, amplitude=0.1))
+                produced[name] = stem
+            return produced
+        return runner
+
+    def test_real_demucs_adapter_writes_all_stems_and_uses_cache(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            audio = root / "mix.wav"
+            write_wav(audio, sine_samples(440, 0.4))
+            calls: list[dict] = []
+            runner = self._fake_demucs_runner(calls)
+            kwargs = dict(
+                mode="demucs",
+                model="htdemucs",
+                device="cpu",
+                stem_path=None,
+                cache_dir=root / "cache",
+                use_cache=True,
+                segment_seconds=0.25,
+                output_dir=root / "out",
+                demucs_probe=lambda: True,
+                demucs_runner=runner,
+            )
+            first = separate_voice(audio, **kwargs)
+            self.assertEqual(first.engine, "demucs")
+            self.assertFalse(first.cache_hit)
+            self.assertFalse(first.fallback)
+            self.assertIsNone(first.fallback_reason)
+            self.assertTrue(first.stem_path.is_file())
+            self.assertEqual(set(first.stems), {"vocals", "drums", "bass", "other"})
+            for path in first.stems.values():
+                self.assertTrue(Path(path).is_file(), path)
+            self.assertIsNotNone(first.stems_dir)
+            self.assertEqual(len(calls), 1)
+            self.assertEqual(calls[0]["model"], "htdemucs")
+            self.assertEqual(calls[0]["device"], "cpu")
+            meta = json.loads((root / "cache" / "voice" / f"{first.cache_key}.json").read_text(encoding="utf-8"))
+            self.assertEqual(meta["engine"], "demucs")
+            self.assertEqual(meta["stemFiles"]["vocals"], "vocals.wav")
+
+            second = separate_voice(audio, **kwargs)
+            self.assertTrue(second.cache_hit)
+            self.assertEqual(len(calls), 1)
+            self.assertEqual(set(second.stems), {"vocals", "drums", "bass", "other"})
+            # Invalidation si les options changent (device demandé).
+            third = separate_voice(audio, **{**kwargs, "device": "gpu"})
+            self.assertFalse(third.cache_hit)
+            self.assertEqual(len(calls), 2)
+
+    def test_auto_mode_uses_real_demucs_when_available_and_simulated_fallback_is_explicit(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            audio = root / "mix.wav"
+            write_wav(audio, sine_samples(440, 0.4))
+            calls: list[dict] = []
+            real = separate_voice(
+                audio,
+                mode="auto",
+                model="htdemucs",
+                device="cpu",
+                stem_path=None,
+                cache_dir=root / "cache-real",
+                use_cache=False,
+                segment_seconds=0.2,
+                output_dir=root / "out-real",
+                demucs_probe=lambda: True,
+                demucs_runner=self._fake_demucs_runner(calls),
+            )
+            self.assertEqual(real.engine, "demucs")
+            self.assertFalse(real.fallback)
+            self.assertEqual(len(calls), 1)
+
+            stream = _CaptureStream()
+            progress = Progress(total=1, stream=stream)
+            fallback = separate_voice(
+                audio,
+                mode="auto",
+                model="htdemucs",
+                device="cpu",
+                stem_path=None,
+                cache_dir=root / "cache-sim",
+                use_cache=False,
+                segment_seconds=0.2,
+                output_dir=root / "out-sim",
+                progress=progress,
+                demucs_probe=lambda: False,
+            )
+            self.assertEqual(fallback.engine, "simulated")
+            self.assertTrue(fallback.fallback)
+            self.assertIn("simulé", fallback.fallback_reason or "")
+            self.assertTrue(any("pas de séparation neuronale" in warning for warning in fallback.warnings))
+            self.assertIn("backend simulé", "".join(stream.lines))
+            meta = json.loads((root / "out-sim" / "voice_stem.json").read_text(encoding="utf-8"))
+            self.assertTrue(meta["fallback"])
+            self.assertEqual(meta["engine"], "simulated")
+
+    def test_mps_device_detection_and_fallback_cpu_are_logged(self) -> None:
+        device, warnings, _ = select_device("mps", gpu_probe=lambda: False, mps_probe=lambda: True)
+        self.assertEqual(device, "mps")
+        self.assertEqual(warnings, [])
+        auto_device, _, _ = select_device("auto", gpu_probe=lambda: False, mps_probe=lambda: True)
+        self.assertEqual(auto_device, "mps")
+        fallen, warnings, message = select_device("mps", gpu_probe=lambda: False, mps_probe=lambda: False)
+        self.assertEqual(fallen, "cpu")
+        self.assertTrue(any("repli sur le CPU" in warning for warning in warnings))
+        self.assertIn("MPS", message)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            audio = root / "mix.wav"
+            write_wav(audio, sine_samples(440, 0.3))
+            calls: list[dict] = []
+            result = separate_voice(
+                audio,
+                mode="demucs",
+                model="htdemucs",
+                device="mps",
+                stem_path=None,
+                cache_dir=root / "cache",
+                use_cache=False,
+                segment_seconds=0.2,
+                output_dir=root / "out",
+                demucs_probe=lambda: True,
+                demucs_runner=self._fake_demucs_runner(calls),
+                gpu_probe=lambda: False,
+                mps_probe=lambda: True,
+            )
+            self.assertEqual(result.device_used, "mps")
+            self.assertEqual(calls[0]["device"], "mps")
+            meta = json.loads((root / "out" / "voice_stem.json").read_text(encoding="utf-8"))
+            self.assertEqual(meta["deviceUsed"], "mps")
+
+    def test_real_demucs_failures_are_explicit_french_errors(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            audio = root / "mix.wav"
+            write_wav(audio, sine_samples(440, 0.3))
+            base = dict(
+                mode="demucs",
+                model="htdemucs",
+                device="cpu",
+                stem_path=None,
+                cache_dir=root / "cache",
+                use_cache=False,
+                segment_seconds=0.2,
+                demucs_probe=lambda: True,
+            )
+            calls: list[dict] = []
+            with self.subTest(case="silent"):
+                with self.assertRaises(VoiceStemError) as context:
+                    separate_voice(
+                        audio,
+                        output_dir=root / "out-silent",
+                        demucs_runner=self._fake_demucs_runner(calls, silent_voice=True),
+                        **base,
+                    )
+                self.assertIn("absent ou négligeable", str(context.exception))
+            with self.subTest(case="missing-vocals"):
+                with self.assertRaises(BackendError) as context:
+                    separate_voice(
+                        audio,
+                        output_dir=root / "out-missing",
+                        demucs_runner=self._fake_demucs_runner(calls, omit_vocals=True),
+                        **base,
+                    )
+                self.assertIn("aucun stem voix", str(context.exception))
+            with self.subTest(case="weights-or-crash"):
+                with self.assertRaises(BackendError) as context:
+                    separate_voice(
+                        audio,
+                        output_dir=root / "out-fail",
+                        demucs_runner=self._fake_demucs_runner(calls, fail=True),
+                        **base,
+                    )
+                message = str(context.exception)
+                self.assertIn("Échec de Demucs", message)
+                self.assertIn("poids", message)
+                self.assertIn("htdemucs", message)
+
+    def test_real_demucs_without_cache_writes_stems_directory_and_purge_removes_cache(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            audio = root / "mix.wav"
+            write_wav(audio, sine_samples(440, 0.3))
+            calls: list[dict] = []
+            result = separate_voice(
+                audio,
+                mode="demucs",
+                model="htdemucs",
+                device="cpu",
+                stem_path=None,
+                cache_dir=root / "cache",
+                use_cache=False,
+                segment_seconds=0.2,
+                output_dir=root / "out",
+                demucs_probe=lambda: True,
+                demucs_runner=self._fake_demucs_runner(calls),
+            )
+            self.assertEqual(result.stem_path, root / "out" / "voice_stem.wav")
+            self.assertEqual(result.stems_dir, root / "out" / "stems")
+            self.assertTrue((root / "out" / "stems" / "drums.wav").is_file())
+            cached = separate_voice(
+                audio,
+                mode="demucs",
+                model="htdemucs",
+                device="cpu",
+                stem_path=None,
+                cache_dir=root / "cache",
+                use_cache=True,
+                segment_seconds=0.2,
+                output_dir=root / "out2",
+                demucs_probe=lambda: True,
+                demucs_runner=self._fake_demucs_runner(calls),
+            )
+            freed = purge_cache(root / "cache")
+            self.assertGreaterEqual(freed["files"], 5)
+            self.assertFalse(cached.stem_path.exists())
+            self.assertFalse(Path(cached.stems["drums"]).exists())
+
     def test_cli_separation_and_auto_fallback_logged(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -324,6 +557,37 @@ class SeparationTests(unittest.TestCase):
             self.assertEqual(manifest["steps"][0]["status"], "completed")
             self.assertEqual(manifest["separation"]["engine"], "simulated")
             self.assertEqual(manifest["separation"]["device_used"], "cpu")
+
+    def test_cli_auto_separation_manifest_documents_simulated_fallback(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            audio = root / "mix.wav"
+            write_wav(audio, sine_samples(440, 0.4))
+            out = root / "sortie"
+            result = run_cli(
+                [
+                    str(audio),
+                    "--out",
+                    str(out),
+                    "--separation",
+                    "auto",
+                    "--device",
+                    "cpu",
+                    "--cache-dir",
+                    str(root / "cache"),
+                ]
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("backend simulé", result.stderr.lower())
+            manifest = json.loads((out / "manifest.json").read_text(encoding="utf-8"))
+            separation = manifest["separation"]
+            self.assertEqual(separation["engine"], "simulated")
+            self.assertTrue(separation["fallback"])
+            self.assertIn("Demucs", separation["fallback_reason"] or "")
+            self.assertEqual(manifest["steps"][0]["details"]["engine"], "simulated")
+            self.assertTrue(manifest["steps"][0]["details"]["fallback"])
+            self.assertTrue(any("simulé" in warning.lower() for warning in separation["warnings"]))
+
 
 
 if __name__ == "__main__":

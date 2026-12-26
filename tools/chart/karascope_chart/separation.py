@@ -26,8 +26,10 @@ from .audio import inspect_wav, iter_wav_chunks, samples_to_pcm16, sha256_file
 from .errors import AudioInputError, BackendError, VoiceStemError
 
 SIMULATED_ALGORITHM = "highpass-voice-sim-v1"
+DEMUCS_ALGORITHM = "demucs-cli-v2"
 VOICE_RMS_MIN = 0.004
 HIGHPASS_CUTOFF_HZ = 110.0
+REAL_STEM_NAMES = ("vocals", "drums", "bass", "other")
 
 
 @dataclass
@@ -46,61 +48,104 @@ class SeparationResult:
     voice_ratio: float = 0.0
     warnings: list[str] = field(default_factory=list)
     metadata: dict[str, Any] = field(default_factory=dict)
+    stems: dict[str, str] = field(default_factory=dict)
+    stems_dir: Path | None = None
+    fallback: bool = False
+    fallback_reason: str | None = None
 
 
 def probe_gpu_available() -> bool:
-    """Détecte un GPU utilisable par PyTorch ; retourne False hors ligne sans torch."""
+    """Détecte un GPU CUDA utilisable par PyTorch ; retourne False sans torch/GPU."""
 
     try:
         import torch  # type: ignore
     except Exception:
         return False
     try:
-        if bool(torch.cuda.is_available()):
-            return True
+        return bool(torch.cuda.is_available())
+    except Exception:
+        return False
+
+
+def probe_mps_available() -> bool:
+    """Détecte le backend Apple Metal (MPS) de PyTorch ; False ailleurs."""
+
+    try:
+        import torch  # type: ignore
+    except Exception:
+        return False
+    try:
         mps = getattr(getattr(torch, "backends", None), "mps", None)
         return bool(mps is not None and mps.is_available())
     except Exception:
         return False
 
 
+def demucs_cli_command() -> list[str] | None:
+    """Retourne la commande CLI Demucs disponible localement, sans réseau."""
+
+    if importlib.util.find_spec("demucs") is not None:
+        return [sys.executable, "-m", "demucs"]
+    executable = shutil.which("demucs")
+    if executable:
+        return [executable]
+    return None
+
+
 def demucs_available() -> bool:
-    return importlib.util.find_spec("demucs") is not None
+    return demucs_cli_command() is not None
+
+
+def _safe_probe(probe: Callable[[], bool] | None) -> bool:
+    if probe is None:
+        return False
+    try:
+        return bool(probe())
+    except Exception:
+        return False
 
 
 def select_device(
     requested: str,
     *,
     gpu_probe: Callable[[], bool] | None = None,
+    mps_probe: Callable[[], bool] | None = None,
     logger: logging.Logger | None = None,
 ) -> tuple[str, list[str], str | None]:
-    """Résout auto/cpu/gpu avec repli CPU expliqué, sans jamais planter."""
+    """Résout auto/cpu/gpu/mps avec repli CPU expliqué, sans jamais planter."""
 
-    probe = gpu_probe or probe_gpu_available
     warnings: list[str] = []
     if requested == "cpu":
         return "cpu", warnings, None
-    available = False
-    try:
-        available = bool(probe())
-    except Exception:
-        available = False
+    if requested not in ("auto", "gpu", "mps"):
+        raise BackendError(f"Périphérique inconnu : {requested}")
+    gpu_probe_fn = gpu_probe or probe_gpu_available
+    mps_probe_fn = mps_probe or probe_mps_available
     if requested == "gpu":
-        if available:
+        if _safe_probe(gpu_probe_fn):
             return "gpu", warnings, None
         message = "GPU demandé mais indisponible : repli sur le CPU."
         warnings.append(message)
         if logger is not None:
             logger.warning(message)
         return "cpu", warnings, message
-    if requested == "auto":
-        if available:
-            return "gpu", warnings, None
-        message = "Aucun GPU détecté : utilisation du CPU."
+    if requested == "mps":
+        if _safe_probe(mps_probe_fn):
+            return "mps", warnings, None
+        message = "MPS (Apple Metal) demandé mais indisponible : repli sur le CPU."
+        warnings.append(message)
         if logger is not None:
-            logger.info(message)
+            logger.warning(message)
         return "cpu", warnings, message
-    raise BackendError(f"Périphérique inconnu : {requested}")
+    # auto : CUDA/GPU d'abord, puis MPS, sinon CPU explicitement journalisé.
+    if _safe_probe(gpu_probe_fn):
+        return "gpu", warnings, None
+    if _safe_probe(mps_probe_fn):
+        return "mps", warnings, None
+    message = "Aucun GPU détecté : utilisation du CPU."
+    if logger is not None:
+        logger.info(message)
+    return "cpu", warnings, message
 
 
 def cache_key_for(
@@ -110,14 +155,17 @@ def cache_key_for(
     model: str,
     device_requested: str,
     segment_seconds: float,
+    device_used: str | None = None,
 ) -> str:
-    options = {
-        "algorithm": SIMULATED_ALGORITHM if engine == "simulated" else "demucs-htdemucs-v1",
+    options: dict[str, Any] = {
+        "algorithm": SIMULATED_ALGORITHM if engine == "simulated" else DEMUCS_ALGORITHM,
         "engine": engine,
         "model": model,
         "device_requested": device_requested,
         "segmentSeconds": round(segment_seconds, 6),
     }
+    if device_used is not None:
+        options["device_used"] = device_used
     payload = json.dumps({"audioSha256": audio_sha256, "options": options}, sort_keys=True)
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
@@ -135,6 +183,12 @@ def _load_cached(cache_path: Path, meta_path: Path, key: str) -> dict[str, Any] 
         return None
     if not isinstance(metadata.get("duration"), (int, float)):
         return None
+    stems_dir = metadata.get("stemsDir")
+    stem_files = metadata.get("stemFiles")
+    if isinstance(stems_dir, str) and isinstance(stem_files, dict):
+        for filename in stem_files.values():
+            if not isinstance(filename, str) or not (Path(stems_dir) / filename).is_file():
+                return None
     return metadata
 
 
@@ -228,46 +282,134 @@ def _ensure_voice_present(voice_rms: float, total_rms: float, source_label: str)
         )
 
 
+DemucsRunner = Callable[..., dict[str, Path]]
+
+
+def _run_demucs_cli(
+    audio_path: Path,
+    *,
+    model: str,
+    device: str,
+    stems_dir: Path,
+    progress: Any | None = None,
+) -> dict[str, Path]:
+    """Adaptateur CLI Demucs réel : écrit vocals/drums/bass/other dans stems_dir.
+
+    Aucune connexion réseau n'est déclenchée par ce module lui-même ; Demucs peut
+    télécharger les poids htdemucs lors de son premier lancement réel. En cas
+    d'échec, l'exception est convertie en message français explicite.
+    """
+
+    base_command = demucs_cli_command()
+    if base_command is None:
+        raise BackendError(
+            "Demucs n'est pas installé dans cet environnement Python. Installez les "
+            "dépendances optionnelles (uv sync --extra demucs) ou utilisez "
+            "--separation simulated / --separation provided."
+        )
+    stems_dir.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="karascope-demucs-") as tmp:
+        command = [
+            *base_command,
+            "-n",
+            model,
+            "-d",
+            device,
+            "-o",
+            tmp,
+            str(audio_path),
+        ]
+        if progress is not None:
+            progress.detail(f"Demucs {model} sur {device} (démarrage, 4 stems attendus)")
+        try:
+            completed = subprocess.run(
+                command,
+                capture_output=True,
+                text=True,
+                check=False,
+                timeout=3600,
+            )
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            raise BackendError(f"Impossible de lancer Demucs ({model} sur {device}) : {exc}") from exc
+        if completed.returncode != 0:
+            tail = (completed.stderr or completed.stdout or "").strip().splitlines()[-5:]
+            detail = " | ".join(tail) if tail else "aucun détail"
+            raise BackendError(
+                "Échec de Demucs (code "
+                f"{completed.returncode}) : {detail}. Vérifiez les extras demucs/torch, la "
+                f"disponibilité des poids {model} et le périphérique {device}."
+            )
+        candidates = list(Path(tmp).rglob("*.wav"))
+        if not any(path.stem.lower() == "vocals" for path in candidates):
+            raise BackendError(
+                "Demucs n'a produit aucun stem voix (vocals.wav) exploitable ; vérifiez "
+                f"l'audio d'entrée et le modèle {model}."
+            )
+        stems: dict[str, Path] = {}
+        for candidate in sorted(candidates):
+            name = candidate.stem.lower()
+            if name not in REAL_STEM_NAMES:
+                continue
+            destination = stems_dir / f"{name}.wav"
+            shutil.copyfile(candidate, destination)
+            stems[name] = destination
+        return stems
+
+
 def _run_real_demucs(
     audio_path: Path,
     *,
     model: str,
     device_used: str,
     output_path: Path,
+    stems_dir: Path,
     progress: Any | None = None,
+    runner: DemucsRunner | None = None,
 ) -> dict[str, Any]:
     info = inspect_wav(audio_path)
     output_path.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(prefix="karascope-demucs-") as tmp:
-        command = [
-            sys.executable,
-            "-m",
-            "demucs",
-            "--two-stems=vocals",
-            "-n",
-            model,
-            "-d",
-            device_used,
-            "-o",
-            tmp,
-            str(audio_path),
-        ]
-        if progress is not None:
-            progress.detail(f"Demucs {model} sur {device_used} (démarrage)")
-        completed = subprocess.run(command, capture_output=True, text=True, check=False)
-        if completed.returncode != 0:
-            tail = (completed.stderr or completed.stdout or "").strip().splitlines()[-5:]
-            raise BackendError(
-                "Échec de Demucs (code "
-                f"{completed.returncode}) : {' | '.join(tail) if tail else 'aucun détail'}"
-            )
-        candidates = list(Path(tmp).rglob("vocals.wav"))
-        if not candidates:
-            raise BackendError("Demucs n'a produit aucun fichier vocals.wav exploitable.")
-        temp_output = output_path.with_name(output_path.name + ".tmp")
-        shutil.copyfile(candidates[0], temp_output)
-        temp_output.replace(output_path)
-    voice_rms, total_rms, ratio = _analyze_stem_level(output_path)
+    stems_dir.mkdir(parents=True, exist_ok=True)
+    active_runner = runner or _run_demucs_cli
+    try:
+        produced = active_runner(
+            audio_path,
+            model=model,
+            device=device_used,
+            stems_dir=stems_dir,
+            progress=progress,
+        )
+    except BackendError:
+        raise
+    except Exception as exc:  # dépendance, poids, erreur d'exécution injectée
+        raise BackendError(
+            f"Échec de Demucs ({model} sur {device_used}) : {exc}. Vérifiez l'installation "
+            "des extras Demucs/torch, la présence des poids htdemucs et le matériel demandé."
+        ) from exc
+    if not isinstance(produced, dict) or not produced:
+        raise BackendError("Demucs n'a produit aucun stem exploitable.")
+    normalized = {str(name).lower(): Path(path) for name, path in produced.items()}
+    for name, path in list(normalized.items()):
+        if not path.is_file():
+            fallback = stems_dir / f"{name}.wav"
+            if fallback.is_file():
+                normalized[name] = fallback
+            else:
+                raise BackendError(f"Stem Demucs manquant ou illisible : {name} ({path}).")
+    vocals = normalized.get("vocals")
+    if vocals is None or not vocals.is_file() or vocals.stat().st_size <= 44:
+        raise BackendError(
+            "Demucs n'a produit aucun stem voix (vocals.wav) exploitable ou le fichier est vide."
+        )
+    stem_files = {name: path.name for name, path in sorted(normalized.items())}
+    temp_output = output_path.with_name(output_path.name + ".tmp")
+    shutil.copyfile(vocals, temp_output)
+    temp_output.replace(output_path)
+    try:
+        voice_rms, total_rms, ratio = _analyze_stem_level(output_path)
+    except AudioInputError as exc:
+        raise VoiceStemError(
+            f"Stem voix vide ou illisible produit par Demucs pour {audio_path} : {exc.message}"
+        ) from exc
     return {
         "duration": info.duration,
         "sampleRate": info.sample_rate,
@@ -275,8 +417,25 @@ def _run_real_demucs(
         "totalRms": total_rms,
         "voiceRms": voice_rms,
         "voiceRatio": ratio,
-        "algorithm": "demucs",
+        "algorithm": DEMUCS_ALGORITHM,
+        "stemsDir": str(stems_dir),
+        "stemFiles": stem_files,
     }
+
+
+def _stems_from_metadata(metadata: dict[str, Any], stem_path: Path) -> tuple[dict[str, str], Path | None]:
+    stems_dir_raw = metadata.get("stemsDir")
+    stem_files = metadata.get("stemFiles")
+    if isinstance(stems_dir_raw, str) and isinstance(stem_files, dict):
+        stems_dir = Path(stems_dir_raw)
+        stems = {
+            str(name): str(stems_dir / str(filename))
+            for name, filename in stem_files.items()
+            if (stems_dir / str(filename)).is_file()
+        }
+        if stems:
+            return stems, stems_dir
+    return {"vocals": str(stem_path)}, None
 
 
 def _build_result_from_metadata(
@@ -291,6 +450,7 @@ def _build_result_from_metadata(
     cache_key: str | None,
     warnings: list[str],
 ) -> SeparationResult:
+    stems, stems_dir = _stems_from_metadata(metadata, stem_path)
     return SeparationResult(
         stem_path=stem_path,
         engine=engine,
@@ -306,6 +466,10 @@ def _build_result_from_metadata(
         voice_ratio=float(metadata.get("voiceRatio", 0.0)),
         warnings=warnings,
         metadata=metadata,
+        stems=stems,
+        stems_dir=stems_dir,
+        fallback=bool(metadata.get("fallback", False)),
+        fallback_reason=metadata.get("fallbackReason"),
     )
 
 
@@ -323,6 +487,9 @@ def separate_voice(
     progress: Any | None = None,
     logger: logging.Logger | None = None,
     gpu_probe: Callable[[], bool] | None = None,
+    mps_probe: Callable[[], bool] | None = None,
+    demucs_probe: Callable[[], bool] | None = None,
+    demucs_runner: DemucsRunner | None = None,
 ) -> SeparationResult:
     """Isole le stem voix selon le mode demandé, avec cache et repli CPU."""
 
@@ -335,6 +502,7 @@ def separate_voice(
             device_requested=device,
             device_used=None,
             duration=info.duration,
+            stems={"source": str(audio_path)},
         )
 
     if mode == "provided":
@@ -354,10 +522,15 @@ def separate_voice(
             total_rms=total_rms,
             voice_ratio=ratio,
             metadata={"sampleRate": info.sample_rate, "segments": 1},
+            stems={"vocals": str(stem_path)},
         )
 
+    active_probe = demucs_probe or demucs_available
+    demucs_present = _safe_probe(active_probe)
+    fallback = False
+    fallback_reason: str | None = None
     if mode == "demucs":
-        if not demucs_available():
+        if not demucs_present:
             raise BackendError(
                 "Demucs n'est pas installé dans cet environnement Python. Installez les "
                 "dépendances optionnelles (uv sync --extra demucs) ou utilisez "
@@ -367,12 +540,22 @@ def separate_voice(
     elif mode == "simulated":
         engine = "simulated"
     elif mode == "auto":
-        engine = "demucs" if demucs_available() else "simulated"
+        if demucs_present:
+            engine = "demucs"
+        else:
+            engine = "simulated"
+            fallback = True
+            fallback_reason = "Demucs absent ou non importable : repli simulé explicite."
     else:
         raise BackendError(f"Mode de séparation inconnu : {mode}")
 
     warnings: list[str] = []
-    device_used, device_warnings, device_message = select_device(device, gpu_probe=gpu_probe, logger=logger)
+    device_used, device_warnings, device_message = select_device(
+        device,
+        gpu_probe=gpu_probe,
+        mps_probe=mps_probe,
+        logger=logger,
+    )
     warnings.extend(device_warnings)
     if engine == "simulated" and mode == "auto":
         message = (
@@ -384,6 +567,8 @@ def separate_voice(
             logger.warning(message)
         if progress is not None:
             progress.warn(message)
+    elif engine == "demucs" and logger is not None:
+        logger.info("Séparation réelle Demucs (%s) sur %s", model, device_used)
 
     audio_sha256 = sha256_file(audio_path)
     key = cache_key_for(
@@ -392,6 +577,7 @@ def separate_voice(
         model=model,
         device_requested=device,
         segment_seconds=segment_seconds,
+        device_used=device_used,
     )
     voice_dir = cache_dir / "voice"
     if use_cache:
@@ -416,10 +602,12 @@ def separate_voice(
             )
         target = cache_path
         meta_target = meta_path
+        stems_target = voice_dir / f"{key}-stems"
     else:
         voice_dir.mkdir(parents=True, exist_ok=True)
         target = output_dir / "voice_stem.wav"
         meta_target = output_dir / "voice_stem.json"
+        stems_target = output_dir / "stems"
 
     if engine == "simulated":
         metadata = _simulate_voice_stream(
@@ -434,9 +622,14 @@ def separate_voice(
             model=model,
             device_used=device_used or "cpu",
             output_path=target,
+            stems_dir=stems_target,
             progress=progress,
+            runner=demucs_runner,
         )
-    _ensure_voice_present(metadata["voiceRms"], metadata["totalRms"], str(audio_path))
+    try:
+        _ensure_voice_present(metadata["voiceRms"], metadata["totalRms"], str(audio_path))
+    except VoiceStemError:
+        raise
     metadata.update(
         {
             "cacheKey": key,
@@ -446,11 +639,15 @@ def separate_voice(
             "deviceRequested": device,
             "deviceUsed": device_used,
             "segmentSeconds": segment_seconds,
+            "fallback": fallback,
+            "fallbackReason": fallback_reason,
         }
     )
     _write_metadata(meta_target, metadata)
     if progress is not None:
-        progress.detail(f"Stem voix produit : {target} (RMS {metadata['voiceRms']:.4f})")
+        progress.detail(
+            f"Stem voix produit : {target} (RMS {metadata['voiceRms']:.4f}, moteur {engine}, device {device_used})"
+        )
     return _build_result_from_metadata(
         metadata=metadata,
         stem_path=target,
@@ -487,4 +684,5 @@ def purge_cache(cache_dir: Path, *, logger: logging.Logger | None = None) -> dic
 def result_to_dict(result: SeparationResult) -> dict[str, Any]:
     payload = asdict(result)
     payload["stem_path"] = str(result.stem_path)
+    payload["stems_dir"] = str(result.stems_dir) if result.stems_dir is not None else None
     return payload
