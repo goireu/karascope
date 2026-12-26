@@ -245,3 +245,90 @@ python3 tools/chart/extract.py auto-chart audio.wav --out sortie --lyrics parole
 - Aucune requête réseau, aucun envoi de voix/paroles, aucun poids dans le dépôt ou `dist/`, aucun
   `onnxruntime-web`. Le faux backend de test couvre succès, sortie malformée, modèle absent, erreur
   de périphérique et repli.
+
+## 4. Mélismes, exports et relecture (#77)
+
+### Mélismes
+
+Un mélisme est une syllabe alignée sur un bloc de notes consécutives (`noteIndices.length > 1`,
+`melisma: true`). Les cas couverts par les tests déterministes :
+
+- **2, 3 et 5 notes** pour une seule syllabe : `noteIndices` énumère exactement les index du bloc ;
+- **notes répétées** (même hauteur) : chaque note garde un index distinct, aucune fusion abusive ;
+- **coupure de silence** supérieure à `--alignment-max-melisma-gap-ms` (0,20 s) : un mélisme ne
+  traverse jamais le silence ; les groupes de notes restent séparés ;
+- **syllabe sans note fiable** : texte, offsets et intervalle conservés, `noteIndices: []`,
+  `melisma: false`, `confidence: 0`, comptée dans `emptySyllableCount` ;
+- **syllabe ponctuée / ponctuation seule** : les offsets `textStart`/`textEnd` restent exacts par
+  rapport au texte filtré ; la ponctuation sans note est conservée sans inventer de note.
+
+### `alignment.json`
+
+L’export dédié est une enveloppe JSON versionnée, écrite dans `--out/alignment.json` :
+
+```json
+{
+  "format": "karascope-alignment",
+  "formatVersion": 1,
+  "alignment": {
+    "version": 1,
+    "engine": "deterministic-dp-v1",
+    "backend": "deterministic",
+    "fallback": false,
+    "lines": []
+  },
+  "summary": {
+    "lineCount": 0,
+    "syllableCount": 0,
+    "melismaCount": 0,
+    "alignedSyllableCount": 0,
+    "emptySyllableCount": 0,
+    "meanConfidence": 0.0,
+    "lines": []
+  }
+}
+```
+
+- `alignment` est strictement l’objet #73 embarqué dans `chart.json` (mêmes règles, mêmes index).
+- `summary` est le résumé déterministe global et **par ligne** : `lyricIndex`, `text`, `start`,
+  `end`, `syllableCount`, `alignedSyllableCount`, `emptySyllableCount`, `melismaCount`,
+  `noteIndices` triés et dédupliqués.
+- `read_alignment_export` / `parse_alignment_export` relisent et valident le fichier (format,
+  version, clés strictes, cohérence des syllabes, `melisma`, `confidence`, bornes de texte) avec des
+  erreurs françaises sans trace Python ; un export malformé est refusé.
+- L’écriture est atomique (fichier temporaire puis remplacement), UTF-8, indentation 2 et saut de
+  ligne final, donc reproductible à l’octet.
+
+### `lyrics-aligned.lrc`
+
+Le LRC enrichi est écrit dans `--out/lyrics-aligned.lrc` :
+
+- métadonnées `[ti:...]`, `[ar:...]` (si présents, filtrés) et `[offset:0]` ;
+- une ligne horodatée `[mm:ss.xxx]` par ligne alignée, avec des balises de **mots**
+  `<mm:ss.xxx>` au début du premier groupe (mot) contenant chaque syllabe ; le texte est filtré
+  (lettres, marques, chiffres, ponctuation ; balises de style et emojis retirés) ;
+- si les offsets de texte manquent (alignement externe minimal), repli sur un LRC standard
+  `[mm:ss.xxx]texte` sans balises de mots ;
+- compatible avec `parseLrc` de l’application (balises de mots lues, `[ti]`/`[ar]`/`[offset]`
+  reconnus) et avec `parse_aligned_lrc` côté Python (aller-retour lignes/mots/horodatages) ;
+- le détail **syllabique** et les mélismes ne sont pas encodés dans le LRC (qui reste un format
+  de mots) : ils restent dans `chart.json` et `alignment.json`. Un mélisme de `N` notes est donc
+  visible dans `alignment.json` et le rapport, et son mot dans le LRC enrichi.
+
+### Rapport, résumé et manifeste
+
+Avec alignement actif :
+
+- `summary.json` ajoute `lyricsFormat` (`lrc`/`srt`), `alignmentEnabled`, `alignmentJson`,
+  `alignedLrc` et `alignment` (`engine`, `backend`, `fallback`, `fallbackReason`, `summary`
+  par ligne, `assignedNotes`, `unassignedNotes`, `warnings`) ;
+- `manifest.json` ajoute les options d’alignement, `alignment` (même résumé + métadonnées) et deux
+  sorties `alignment-json` / `aligned-lrc` ;
+- `report.md` ajoute la section « Alignement syllabique » (tableau par ligne : index, texte,
+  fenêtre, nombre de syllabes, notes, mélismes, syllabes sans note), la raison d’un éventuel repli,
+  les avertissements et les chemins des exports ;
+- avec `--no-alignment`, aucun champ `alignment`, aucun export dédié et aucune sortie
+  `alignment-json`/`aligned-lrc` ne sont produits ; `lyrics` reste présent.
+
+Le guide de validation pas à pas, les métriques versionnées et les critères non vérifiés sont
+détaillés dans [`docs/lyrics-alignment-validation.md`](lyrics-alignment-validation.md) (#78).

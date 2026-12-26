@@ -47,14 +47,19 @@ Sorties dans `--out` :
 
 - `chart.json` : schéma 1 validé par le miroir Python et par le vrai `validateChart` Vitest ;
   notes avec `confidence` optionnelle dans `[0, 1]` ; `pitchCurve` uniquement avec
-  `--include-pitch-curve` ;
+  `--include-pitch-curve` ; `alignment` optionnel si `--lyrics` et alignement actif ;
 - `f0.csv` : en-tête `t,hz,confiance`, pas de 25 ms par défaut, `hz = 0` non voisé, aucune valeur
   NaN/Inf ;
 - `summary.json` : nombre de notes, durée, résolution, paramètres, durées min/max/moyenne,
-  confiance moyenne/min, notes sans trame voisée source, moteurs ;
+  confiance moyenne/min, notes sans trame voisée source, moteurs, résumé d’alignement par ligne
+  (`alignment.summary`) et métadonnées du backend ;
 - `report.md` : rapport lisible (entrée, étapes/moteurs, métriques, fichiers, replis, limites) ;
 - `manifest.json` : commande, empreinte SHA-256, options, moteurs réels ou replis
   (`fallback`/`fallback_reason`, `engineKind`), étapes, sorties et durée ;
+- `alignment.json` et `lyrics-aligned.lrc` (si alignement actif) : export versionné relisible
+  (`format: karascope-alignment` pour le JSON) et LRC enrichi par mots `<mm:ss.xxx>`, texte filtré,
+  compatible avec l’import de l’application ; détail syllabique et mélismes dans
+  `chart.json`/`alignment.json` ;
 - stem voix et, en mode Demucs réel, les autres stems (`drums`, `bass`, `other`) dans le dossier de
   travail ou le cache.
 
@@ -175,8 +180,11 @@ durées min/max/moyenne, la confiance moyenne/min et le compteur de notes sans t
 [`docs/chart-format.md`](../../docs/chart-format.md) : `confidence` par note et `pitchCurve` sont
 optionnels et ignorés par la session lorsqu’ils sont absents.
 
-`--lyrics paroles.lrc` ajoute les lignes horodatées LRC au champ `lyrics` de la partition (sans
-alignement mot à mot automatique).
+`--lyrics paroles.lrc|paroles.srt` ajoute les lignes horodatées filtrées au champ `lyrics` et
+déclenche par défaut l’alignement syllabique déterministe (`--no-alignment` pour conserver
+uniquement `lyrics`). Les options de langue, seuils et backend IA local optionnel sont décrites
+dans [`docs/lyrics-alignment.md`](../../docs/lyrics-alignment.md) et
+[`docs/alignment-backends.md`](../../docs/alignment-backends.md).
 
 ## Corpus de validation enrichi et métriques (#56, #70)
 

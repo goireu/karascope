@@ -16,6 +16,7 @@ from .chart import build_chart, write_chart_json
 from .f0 import extract_f0, write_f0_csv
 from .align import AlignmentOptions, render_alignment_markdown, summarize_alignment
 from .alignment_backend import align_with_backend
+from .alignment_export import write_aligned_lrc, write_alignment_export
 from .lyrics import parse_lyrics_file
 from .quantize import QuantizeParams, format_summary, load_defaults, quantize_frames
 from .separation import purge_cache, result_to_dict, separate_voice
@@ -158,6 +159,8 @@ def render_run_report(
     report_path: Path,
     alignment: dict[str, Any] | None = None,
     alignment_diagnostics: dict[str, Any] | None = None,
+    alignment_json_path: Path | None = None,
+    aligned_lrc_path: Path | None = None,
 ) -> str:
     separation_engine = separation.engine
     fallback_lines: list[str] = []
@@ -233,6 +236,10 @@ def render_run_report(
         f"- `{manifest_path}`",
         f"- Stem voix : `{separation.stem_path}`",
     ]
+    if alignment_json_path is not None:
+        lines.append(f"- Export d'alignement JSON : `{alignment_json_path}`")
+    if aligned_lrc_path is not None:
+        lines.append(f"- LRC enrichi aligné : `{aligned_lrc_path}`")
     if getattr(separation, "stems", None):
         lines.append("- Stems : " + ", ".join(f"`{name}`=`{path}`" for name, path in separation.stems.items()))
     if alignment is not None:
@@ -419,6 +426,18 @@ def run_extraction(config: ExtractionConfig, logger: Any) -> int:
     )
     chart_path = config.out / "chart.json"
     write_chart_json(chart_path, chart)
+    alignment_json_path = None
+    aligned_lrc_path = None
+    if alignment is not None:
+        alignment_json_path = config.out / "alignment.json"
+        aligned_lrc_path = config.out / "lyrics-aligned.lrc"
+        write_alignment_export(alignment_json_path, alignment)
+        write_aligned_lrc(
+            aligned_lrc_path,
+            alignment,
+            title=chart.get("title"),
+            artist=chart.get("artist"),
+        )
     summary_path = config.out / "summary.json"
     summary = dict(quantized.summary)
     alignment_summary = summarize_alignment(alignment) if alignment is not None else None
@@ -433,6 +452,8 @@ def run_extraction(config: ExtractionConfig, logger: Any) -> int:
             "lyricsLines": len(lyrics) if lyrics is not None else 0,
             "lyricsFormat": lyrics_format,
             "alignmentEnabled": bool(alignment is not None),
+            "alignmentJson": str(alignment_json_path) if alignment_json_path else None,
+            "alignedLrc": str(aligned_lrc_path) if aligned_lrc_path else None,
             "alignment": (
                 {
                     "engine": alignment.get("engine"),
@@ -467,6 +488,8 @@ def run_extraction(config: ExtractionConfig, logger: Any) -> int:
         report_path=report_path,
         alignment=alignment,
         alignment_diagnostics=alignment_diagnostics,
+        alignment_json_path=alignment_json_path,
+        aligned_lrc_path=aligned_lrc_path,
     )
     report_path.write_text(report_text, encoding="utf-8")
     summary_line = format_summary(quantized.summary)
@@ -507,6 +530,8 @@ def run_extraction(config: ExtractionConfig, logger: Any) -> int:
             "alignmentEngine": alignment.get("engine") if alignment is not None else None,
             "alignmentBackend": alignment.get("backend") if alignment is not None else None,
             "alignmentFallback": bool(alignment.get("fallback")) if alignment is not None else False,
+            "alignmentJson": str(alignment_json_path) if alignment_json_path else None,
+            "alignedLrc": str(aligned_lrc_path) if aligned_lrc_path else None,
             "validatedBy": "karascope-chart/validation-schema-1",
         },
     }
@@ -518,6 +543,10 @@ def run_extraction(config: ExtractionConfig, logger: Any) -> int:
         {"path": str(report_path), "kind": "report-markdown"},
         {"path": str(manifest_path), "kind": "manifest-json"},
     ]
+    if alignment_json_path is not None:
+        outputs.append({"path": str(alignment_json_path), "kind": "alignment-json"})
+    if aligned_lrc_path is not None:
+        outputs.append({"path": str(aligned_lrc_path), "kind": "aligned-lrc"})
     for stem_name, stem_file in getattr(separation, "stems", {}).items():
         if str(stem_file) != str(separation.stem_path):
             outputs.append({"path": str(stem_file), "kind": f"stem-{stem_name}"})

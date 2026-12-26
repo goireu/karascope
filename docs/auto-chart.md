@@ -183,6 +183,10 @@ Dans le dossier `--out`, la commande écrit :
 - **`manifest.json`** : commande, empreinte SHA-256 et métadonnées de l’entrée, options, moteur de
   séparation (avec `fallback` et `fallback_reason`), moteur F0 (`engineKind`, `fallback`),
   paramètres, étapes `separation`, `f0`, `quantization`, `export`, sorties produites et durée.
+- **Exports d’alignement** (si `--lyrics` et alignement actif, désactivable avec `--no-alignment`) :
+  `alignment.json` (enveloppe versionnée `karascope-alignment` avec alignement #73 et résumé par
+  ligne) et `lyrics-aligned.lrc` (LRC enrichi par mots horodatés, texte filtré, relisible par
+  l’import de l’application). Les mélismes restent détaillés dans `alignment.json`/`chart.json`.
 - **Stem voix et stems Demucs** : en mode `demucs`, `vocals.wav` et les stems `drums`, `bass`,
   `other` sont écrits dans le dossier de travail ou dans le cache (`voice/<clé>-stems`) ; en mode
   `simulated`, un stem voix filtré est écrit ; en mode `none`, l’audio source est référencé comme

@@ -399,9 +399,13 @@ class QuantizeTests(unittest.TestCase):
                     "summary-json",
                     "report-markdown",
                     "manifest-json",
+                    "alignment-json",
+                    "aligned-lrc",
                 },
             )
             self.assertTrue((out / "f0.csv").is_file())
+            self.assertTrue((out / "alignment.json").is_file())
+            self.assertTrue((out / "lyrics-aligned.lrc").is_file())
 
     def test_chart_without_curve_omits_pitch_curve(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
