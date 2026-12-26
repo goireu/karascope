@@ -59,7 +59,7 @@ class ExtractionConfig:
     min_voicing: float = 0.5
     min_duration_ms: float = 80.0
     median_filter_ms: float = 50.0
-    bridge_gap_ms: float = 80.0
+    bridge_gap_ms: float = 50.0
     grid_ms: float = 0.0
     hysteresis_cents: float = 15.0
     include_pitch_curve: bool = False
@@ -136,8 +136,8 @@ def build_parser(mode: str | None = None) -> argparse.ArgumentParser:
     parser.add_argument(
         "--bridge-gap-ms",
         type=float,
-        default=80.0,
-        help="fusion d'un trou court de même hauteur en ms, 0 pour désactiver (défaut : 80)",
+        default=50.0,
+        help="fusion d'un trou court de même hauteur en ms, 0 pour désactiver (défaut : 50)",
     )
     parser.add_argument(
         "--grid-ms",

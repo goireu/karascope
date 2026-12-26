@@ -17,7 +17,7 @@ from karascope_chart.synthesis import SAMPLE_RATE, SYNTHETIC_GENERATORS  # noqa:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Génère les fixtures WAV synthétiques du corpus #56.")
+    parser = argparse.ArgumentParser(description="Génère les fixtures WAV synthétiques déterministes du corpus (#56, #70).")
     parser.add_argument(
         "--out-dir",
         type=Path,

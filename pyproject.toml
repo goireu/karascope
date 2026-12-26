@@ -28,6 +28,7 @@ all = [
 extract = "karascope_chart.cli:main"
 auto-chart = "karascope_chart.cli:main"
 evaluate-charts = "karascope_chart.evaluate:main"
+evaluate-auto-chart = "karascope_chart.auto_chart_evaluation:main"
 
 [tool.setuptools]
 package-dir = { "" = "tools/chart" }

@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "title": "Corpus de validation de l'extraction de mélodie (#56)",
-  "description": "Corpus local de 7 extraits : 1 référence libre de droits (démo) et 6 signaux synthétiques déterministes. Aucun enregistrement ni œuvre protégée n'est versionné.",
+  "title": "Corpus de validation de l'extraction de mélodie et auto-chart (#56, #70)",
+  "description": "Corpus local de 10 extraits : 1 référence libre de droits (démo) et 9 signaux synthétiques déterministes couvrant notes tenues, répétées, vibrato, glissando, silences et bruit. Aucun enregistrement ni œuvre protégée n'est versionné.",
   "excerpts": [
     {
       "id": "demo-au-clair-de-la-lune",
@@ -27,7 +27,13 @@
       "duration": 2.0,
       "annotation": {
         "type": "inline",
-        "notes": [{ "start": 0.0, "end": 2.0, "midi": 69 }]
+        "notes": [
+          {
+            "start": 0.0,
+            "end": 2.0,
+            "midi": 69
+          }
+        ]
       },
       "separation": "none",
       "generator": "karascope_chart.synthesis:sine(440, 2.0, 0.5)",
@@ -44,9 +50,21 @@
       "annotation": {
         "type": "inline",
         "notes": [
-          { "start": 0.0, "end": 0.8, "midi": 57 },
-          { "start": 1.0, "end": 1.8, "midi": 60 },
-          { "start": 2.0, "end": 2.8, "midi": 64 }
+          {
+            "start": 0.0,
+            "end": 0.8,
+            "midi": 57
+          },
+          {
+            "start": 1.0,
+            "end": 1.8,
+            "midi": 60
+          },
+          {
+            "start": 2.0,
+            "end": 2.8,
+            "midi": 64
+          }
         ]
       },
       "separation": "none",
@@ -64,8 +82,16 @@
       "annotation": {
         "type": "inline",
         "notes": [
-          { "start": 0.0, "end": 1.5, "midi": 69 },
-          { "start": 1.5, "end": 3.0, "midi": 67 }
+          {
+            "start": 0.0,
+            "end": 1.5,
+            "midi": 69
+          },
+          {
+            "start": 1.5,
+            "end": 3.0,
+            "midi": 67
+          }
         ]
       },
       "separation": "none",
@@ -83,10 +109,26 @@
       "annotation": {
         "type": "inline",
         "notes": [
-          { "start": 0.0, "end": 0.6, "midi": 60 },
-          { "start": 0.6, "end": 1.2, "midi": 62 },
-          { "start": 1.2, "end": 1.8, "midi": 64 },
-          { "start": 1.8, "end": 2.4, "midi": 65 }
+          {
+            "start": 0.0,
+            "end": 0.6,
+            "midi": 60
+          },
+          {
+            "start": 0.6,
+            "end": 1.2,
+            "midi": 62
+          },
+          {
+            "start": 1.2,
+            "end": 1.8,
+            "midi": 64
+          },
+          {
+            "start": 1.8,
+            "end": 2.4,
+            "midi": 65
+          }
         ]
       },
       "separation": "none",
@@ -104,10 +146,26 @@
       "annotation": {
         "type": "inline",
         "notes": [
-          { "start": 0.0, "end": 0.7, "midi": 60 },
-          { "start": 0.7, "end": 1.4, "midi": 64 },
-          { "start": 1.4, "end": 2.1, "midi": 62 },
-          { "start": 2.1, "end": 2.8, "midi": 60 }
+          {
+            "start": 0.0,
+            "end": 0.7,
+            "midi": 60
+          },
+          {
+            "start": 0.7,
+            "end": 1.4,
+            "midi": 64
+          },
+          {
+            "start": 1.4,
+            "end": 2.1,
+            "midi": 62
+          },
+          {
+            "start": 2.1,
+            "end": 2.8,
+            "midi": 60
+          }
         ]
       },
       "separation": "none",
@@ -131,6 +189,112 @@
       "source": "Signal synthétique généré localement par tools/chart/generate_fixtures.py.",
       "rights": "Création synthétique sans emprunt à une œuvre existante ; aucune restriction tierce.",
       "particularities": "Contrôle négatif : 1 s de silence puis 1 s de bruit blanc gaussien (graine fixe) ; aucune note ne doit être produite."
+    },
+    {
+      "id": "chant-notes-tenues",
+      "title": "Chant synthétique : trois notes tenues",
+      "audio": "tools/chart/corpus/audio/chant-notes-tenues.wav",
+      "audioSha256": "a21fa7df7cfb7fc97dc25d0a0e432378582799554daf8ec85fadd31010314a68",
+      "duration": 4.0,
+      "annotation": {
+        "type": "inline",
+        "notes": [
+          {
+            "start": 0.1,
+            "end": 1.2,
+            "midi": 60
+          },
+          {
+            "start": 1.35,
+            "end": 2.5,
+            "midi": 64
+          },
+          {
+            "start": 2.7,
+            "end": 3.8,
+            "midi": 67
+          }
+        ]
+      },
+      "separation": "none",
+      "generator": "karascope_chart.synthesis:chant_notes_tenues()",
+      "source": "Signal synthétique généré localement par tools/chart/generate_fixtures.py.",
+      "rights": "Création synthétique sans emprunt à une œuvre existante ; aucune restriction tierce.",
+      "particularities": "Trois notes tenues (~1,1 s) avec timbre harmonique doux et silences courts ; vérifie stabilité et bornes début/fin."
+    },
+    {
+      "id": "chant-notes-repetees",
+      "title": "Chant synthétique : six notes répétées sur la même hauteur",
+      "audio": "tools/chart/corpus/audio/chant-notes-repetees.wav",
+      "audioSha256": "ddf3c16f9ba89ab98097cb52e4280526c47f3a26ad9f42a9b901335cf770b870",
+      "duration": 3.6,
+      "annotation": {
+        "type": "inline",
+        "notes": [
+          {
+            "start": 0.0,
+            "end": 0.45,
+            "midi": 65
+          },
+          {
+            "start": 0.6,
+            "end": 1.05,
+            "midi": 65
+          },
+          {
+            "start": 1.2,
+            "end": 1.65,
+            "midi": 65
+          },
+          {
+            "start": 1.8,
+            "end": 2.25,
+            "midi": 65
+          },
+          {
+            "start": 2.4,
+            "end": 2.85,
+            "midi": 65
+          },
+          {
+            "start": 3.0,
+            "end": 3.45,
+            "midi": 65
+          }
+        ]
+      },
+      "separation": "none",
+      "generator": "karascope_chart.synthesis:chant_notes_repetees()",
+      "source": "Signal synthétique généré localement par tools/chart/generate_fixtures.py.",
+      "rights": "Création synthétique sans emprunt à une œuvre existante ; aucune restriction tierce.",
+      "particularities": "Six attaques de Fa4 séparées par 150 ms de silence ; vérifie que les notes répétées ne sont pas fusionnées."
+    },
+    {
+      "id": "chant-glissando",
+      "title": "Chant synthétique : deux notes reliées par un portamento",
+      "audio": "tools/chart/corpus/audio/chant-glissando.wav",
+      "audioSha256": "254f9937a1e00993d403ffe6ca178adf5bdd2f5bda24ad6b09d1c2d5d086137f",
+      "duration": 2.6,
+      "annotation": {
+        "type": "inline",
+        "notes": [
+          {
+            "start": 0.0,
+            "end": 1.0,
+            "midi": 57
+          },
+          {
+            "start": 1.16,
+            "end": 2.36,
+            "midi": 64
+          }
+        ]
+      },
+      "separation": "none",
+      "generator": "karascope_chart.synthesis:chant_glissando()",
+      "source": "Signal synthétique généré localement par tools/chart/generate_fixtures.py.",
+      "rights": "Création synthétique sans emprunt à une œuvre existante ; aucune restriction tierce.",
+      "particularities": "La3 puis Mi4 reliés par un court glissando continu (~180 ms) ; vérifie l'absence de notes parasites intermédiaires."
     }
   ]
 }

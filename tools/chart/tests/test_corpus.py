@@ -1,12 +1,17 @@
 from __future__ import annotations
 
 import json
+import math
 import tempfile
 import unittest
 from pathlib import Path
 
 from support import TOOLS_DIR
 
+from karascope_chart.auto_chart_evaluation import (
+    evaluate_auto_chart_corpus,
+    render_auto_chart_markdown,
+)
 from karascope_chart.evaluation import (
     DEFAULT_MANIFEST,
     REPO_ROOT,
@@ -155,6 +160,186 @@ class CorpusTests(unittest.TestCase):
         markdown = render_report_markdown(report)
         self.assertIn("Résultats par extrait", markdown)
         self.assertIn("sinus-440-synthetique", markdown)
+
+    def test_corpus_includes_new_singing_cases_with_provenance_and_sha(self) -> None:
+        manifest = load_manifest()
+        excerpts = manifest["excerpts"]
+        self.assertEqual(len(excerpts), 10)
+        by_id = {excerpt["id"]: excerpt for excerpt in excerpts}
+        expected_ids = {
+            "chant-notes-tenues",
+            "chant-notes-repetees",
+            "chant-glissando",
+            "melodie-vibrato-50c",
+            "voix-mixee-accompagnement",
+            "controle-silence-bruit",
+        }
+        self.assertTrue(expected_ids <= set(by_id))
+        for excerpt_id in ("chant-notes-tenues", "chant-notes-repetees", "chant-glissando"):
+            excerpt = by_id[excerpt_id]
+            self.assertTrue(excerpt["generator"].startswith("karascope_chart.synthesis:"))
+            self.assertTrue(excerpt["source"])
+            self.assertTrue(excerpt["rights"])
+            self.assertTrue(excerpt["particularities"])
+            self.assertGreaterEqual(len(excerpt["annotation"]["notes"]), 2)
+            audio_path = REPO_ROOT / excerpt["audio"]
+            import hashlib
+
+            self.assertEqual(hashlib.sha256(audio_path.read_bytes()).hexdigest(), excerpt["audioSha256"])
+
+    def test_versioned_auto_chart_report_is_finite_coherent_and_documented(self) -> None:
+        report_path = REPO_ROOT / "docs" / "auto-chart-validation.json"
+        markdown_path = REPO_ROOT / "docs" / "auto-chart-validation.md"
+        self.assertTrue(report_path.is_file())
+        self.assertTrue(markdown_path.is_file())
+        report = json.loads(report_path.read_text(encoding="utf-8"))
+        self.assertEqual(report["report"], "auto-chart-validation")
+        self.assertEqual(report["method"]["resolutionMs"], 25.0)
+        self.assertEqual(report["corpus"]["excerptCount"], 10)
+        self.assertEqual(report["corpus"]["evaluedExcerptCount"], 10)
+        self.assertEqual(len(report["results"]), 20)
+        self.assertEqual(len(report["aggregates"]), 2)
+        self.assertIn("minF1", report["thresholds"]["recommended"])
+        self.assertEqual(
+            {row["f0Engine"] for row in report["results"]},
+            {"crepe-reference", "pyin-reference"},
+        )
+        self.assertIn("simulated", {row["separationEngine"] for row in report["results"]})
+        self.assertIn("none", {row["separationEngine"] for row in report["results"]})
+        self.assertIn("simulated", report["engines"]["separation"]["observed"])
+        self.assertFalse(report["environment"]["gpuUsed"])
+        self.assertFalse(report["environment"]["networkRequired"])
+        for row in report["results"]:
+            for key in (
+                "precision",
+                "recall",
+                "f1",
+                "onsetErrorMeanMs",
+                "onsetErrorMedianMs",
+                "endErrorMeanMs",
+                "endErrorMedianMs",
+                "pitchMedianAbsErrorCents",
+                "pitchWithin50CentsRatio",
+                "pitchStabilityStdCents",
+                "pitchStabilityMaxStdCents",
+            ):
+                value = row[key]
+                self.assertIsInstance(value, (int, float), f"{row['excerptId']}:{key}")
+                self.assertTrue(math.isfinite(float(value)), f"{row['excerptId']}:{key}")
+            self.assertGreaterEqual(row["precision"], 0.0)
+            self.assertLessEqual(row["precision"], 1.0)
+            self.assertGreaterEqual(row["recall"], 0.0)
+            self.assertLessEqual(row["recall"], 1.0)
+            self.assertGreaterEqual(row["f1"], 0.0)
+            self.assertLessEqual(row["f1"], 1.0)
+            self.assertEqual(
+                row["classification"],
+                classify_result(row["f1"], row["precision"], row["recall"]),
+            )
+            self.assertEqual(row["hopMs"], 25.0)
+            self.assertEqual(row["resolutionMs"], 25.0)
+            self.assertEqual(row["f0Engine"], f"{row['f0Backend']}-reference")
+            self.assertIn(row["separationEngine"], ("none", "simulated"))
+        json_text = report_path.read_text(encoding="utf-8")
+        self.assertNotIn("NaN", json_text)
+        self.assertNotIn("Infinity", json_text)
+        markdown = markdown_path.read_text(encoding="utf-8")
+        for section in (
+            "## Environnement et honnêteté de mesure",
+            "## Méthode et métriques",
+            "## Corpus",
+            "## Moteurs et replis distingués",
+            "## Résultats par extrait et moteur",
+            "## Agrégats par backend F0",
+            "## Seuils proposés et interprétation",
+            "## Limites explicites",
+            "## Ce qui reste non vérifié",
+            "## Relancer l’évaluation",
+        ):
+            self.assertIn(section, markdown)
+        self.assertIn("chant-notes-repetees", markdown)
+        self.assertIn("chant-glissando", markdown)
+        self.assertIn("simulated", markdown)
+        self.assertIn("crepe-reference", markdown)
+
+    def test_auto_chart_evaluation_is_regenerable_and_matches_versioned_rows(self) -> None:
+        versioned = json.loads(
+            (REPO_ROOT / "docs" / "auto-chart-validation.json").read_text(encoding="utf-8")
+        )
+        subset = evaluate_auto_chart_corpus(
+            excerpt_ids=("chant-notes-repetees", "chant-glissando"),
+            backends=("crepe", "pyin"),
+        )
+        self.assertEqual(len(subset["results"]), 4)
+        key = lambda row: (row["excerptId"], row["f0Backend"])
+        expected_by_key = {key(row): row for row in versioned["results"]}
+        for row in subset["results"]:
+            expected = expected_by_key[key(row)]
+            self.assertEqual(row["matched"], expected["matched"])
+            self.assertEqual(row["referenceNotes"], expected["referenceNotes"])
+            self.assertEqual(row["estimatedNotes"], expected["estimatedNotes"])
+            self.assertAlmostEqual(row["f1"], expected["f1"], places=4)
+            self.assertAlmostEqual(row["onsetErrorMeanMs"], expected["onsetErrorMeanMs"], places=2)
+            self.assertAlmostEqual(row["endErrorMeanMs"], expected["endErrorMeanMs"], places=2)
+            for field in (
+                "precision",
+                "recall",
+                "onsetErrorMedianMs",
+                "endErrorMedianMs",
+                "pitchMedianAbsErrorCents",
+                "pitchStabilityStdCents",
+            ):
+                self.assertTrue(math.isfinite(float(row[field])))
+        markdown = render_auto_chart_markdown(subset)
+        self.assertIn("chant-notes-repetees", markdown)
+        self.assertIn("Seuils **proposés**", markdown)
+        self.assertIn("torchcrepe=", markdown)
+
+    def test_auto_chart_evaluation_cli_outputs_subset_without_nan(self) -> None:
+        import subprocess
+        import sys
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            json_path = root / "subset.json"
+            md_path = root / "subset.md"
+            result = subprocess.run(
+                [
+                    sys.executable,
+                    str(TOOLS_DIR / "evaluate_auto_chart.py"),
+                    "--backend",
+                    "crepe",
+                    "--excerpt",
+                    "sinus-440-synthetique",
+                    "--json",
+                    str(json_path),
+                    "--markdown",
+                    str(md_path),
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            subset = json.loads(json_path.read_text(encoding="utf-8"))
+            self.assertEqual(len(subset["results"]), 1)
+            self.assertEqual(subset["results"][0]["excerptId"], "sinus-440-synthetique")
+            self.assertAlmostEqual(subset["results"][0]["f1"], 1.0)
+            self.assertTrue(md_path.is_file())
+            self.assertIn("sinus-440-synthetique", md_path.read_text(encoding="utf-8"))
+            bad = subprocess.run(
+                [
+                    sys.executable,
+                    str(TOOLS_DIR / "evaluate_auto_chart.py"),
+                    "--hop-ms",
+                    "5",
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(bad.returncode, 2)
+            self.assertIn("entre 10 et 100 ms", bad.stderr)
 
     def test_evaluation_functions_use_manifest_by_default(self) -> None:
         self.assertEqual(DEFAULT_MANIFEST, TOOLS_DIR / "corpus" / "manifest.json")

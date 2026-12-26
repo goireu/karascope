@@ -88,7 +88,9 @@ def load_annotation(excerpt: dict[str, Any], repo_root: Path = REPO_ROOT) -> lis
     return notes
 
 
-def _maximum_matching(adjacency: list[list[int]], right_size: int) -> int:
+def _maximum_matching_pairs(
+    adjacency: list[list[int]], right_size: int
+) -> list[tuple[int, int]]:
     match_right = [-1] * right_size
 
     def augment(left: int, seen: set[int]) -> bool:
@@ -101,11 +103,34 @@ def _maximum_matching(adjacency: list[list[int]], right_size: int) -> int:
                 return True
         return False
 
-    matched = 0
     for left in range(len(adjacency)):
-        if augment(left, set()):
-            matched += 1
-    return matched
+        augment(left, set())
+    return sorted((left, right) for right, left in enumerate(match_right) if left != -1)
+
+
+def _maximum_matching(adjacency: list[list[int]], right_size: int) -> int:
+    return len(_maximum_matching_pairs(adjacency, right_size))
+
+
+def match_note_pairs(
+    reference: list[dict[str, Any]],
+    estimated: list[dict[str, Any]],
+    *,
+    pitch_tolerance_cents: float = 50.0,
+    time_tolerance_seconds: float = 0.1,
+) -> list[tuple[int, int]]:
+    """Retourne les paires (index référence, index estimé) de l'appariement biparti maximal."""
+
+    adjacency: list[list[int]] = []
+    for ref_note in reference:
+        candidates: list[int] = []
+        for index, est_note in enumerate(estimated):
+            pitch_delta_cents = abs(float(est_note["midi"]) - float(ref_note["midi"])) * 100.0
+            onset_delta = abs(float(est_note["start"]) - float(ref_note["start"]))
+            if pitch_delta_cents <= pitch_tolerance_cents + 1e-9 and onset_delta <= time_tolerance_seconds + 1e-9:
+                candidates.append(index)
+        adjacency.append(candidates)
+    return _maximum_matching_pairs(adjacency, len(estimated))
 
 
 def match_and_score(
@@ -117,16 +142,14 @@ def match_and_score(
 ) -> dict[str, Any]:
     """Apparie notes de référence et estimées : ±50 cents de hauteur, ±100 ms de début."""
 
-    adjacency: list[list[int]] = []
-    for ref_note in reference:
-        candidates: list[int] = []
-        for index, est_note in enumerate(estimated):
-            pitch_delta_cents = abs(float(est_note["midi"]) - float(ref_note["midi"])) * 100.0
-            onset_delta = abs(float(est_note["start"]) - float(ref_note["start"]))
-            if pitch_delta_cents <= pitch_tolerance_cents + 1e-9 and onset_delta <= time_tolerance_seconds + 1e-9:
-                candidates.append(index)
-        adjacency.append(candidates)
-    matched = _maximum_matching(adjacency, len(estimated))
+    matched = len(
+        match_note_pairs(
+            reference,
+            estimated,
+            pitch_tolerance_cents=pitch_tolerance_cents,
+            time_tolerance_seconds=time_tolerance_seconds,
+        )
+    )
     ref_count = len(reference)
     est_count = len(estimated)
     if ref_count == 0 and est_count == 0:

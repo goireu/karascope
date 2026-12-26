@@ -20,7 +20,7 @@ class QuantizeParams:
     min_voicing: float = 0.5
     min_note_ms: float = 80.0
     median_filter_ms: float = 50.0
-    bridge_gap_ms: float = 80.0
+    bridge_gap_ms: float = 50.0
     grid_ms: float = 0.0
     hysteresis_cents: float = 15.0
 
@@ -40,7 +40,7 @@ def load_defaults() -> tuple[int, QuantizeParams]:
         min_voicing=float(defaults.get("min_voicing", 0.5)),
         min_note_ms=float(defaults.get("min_note_ms", 80.0)),
         median_filter_ms=float(defaults.get("median_filter_ms", 50.0)),
-        bridge_gap_ms=float(defaults.get("bridge_gap_ms", 80.0)),
+        bridge_gap_ms=float(defaults.get("bridge_gap_ms", 50.0)),
         grid_ms=float(defaults.get("grid_ms", 0.0)),
         hysteresis_cents=float(defaults.get("hysteresis_cents", 15.0)),
     )

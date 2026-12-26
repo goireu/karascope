@@ -151,6 +151,82 @@ def negative_silence_noise(sample_rate: int = SAMPLE_RATE) -> array:
     return buffer
 
 
+def _glide_between(
+    start_hz: float,
+    end_hz: float,
+    start: float,
+    end: float,
+    *,
+    amplitude: float = 0.45,
+    sample_rate: int = SAMPLE_RATE,
+) -> array:
+    count = max(1, int(round((end - start) * sample_rate)))
+    out = array("f")
+    phase = 0.0
+    for index in range(count):
+        ratio = index / max(1, count - 1)
+        frequency = start_hz * (end_hz / start_hz) ** ratio
+        phase += 2.0 * math.pi * frequency / sample_rate
+        envelope = math.sin(math.pi * min(1.0, max(0.0, index / max(1, count - 1))))
+        out.append(amplitude * envelope * math.sin(phase))
+    return out
+
+
+def chant_notes_tenues(sample_rate: int = SAMPLE_RATE) -> array:
+    """Trois notes tenues (~1 s) avec timbre harmonique doux et silences courts."""
+
+    duration = 4.0
+    buffer = array("f", [0.0] * int(round(duration * sample_rate)))
+    for start, length, midi in ((0.1, 1.1, 60), (1.35, 1.15, 64), (2.7, 1.1, 67)):
+        tone = _tone_with_harmonics(
+            hz_from_midi(midi),
+            length,
+            amplitude=0.45,
+            harmonics=(1.0, 0.3, 0.12),
+            attack=0.01,
+            release=0.02,
+        )
+        _mix_into(buffer, start, tone, sample_rate)
+    return buffer
+
+
+def chant_notes_repetees(sample_rate: int = SAMPLE_RATE) -> array:
+    """Six notes répétées sur la même hauteur (Fa4), séparées par 150 ms de silence."""
+
+    duration = 3.6
+    buffer = array("f", [0.0] * int(round(duration * sample_rate)))
+    for index in range(6):
+        start = index * 0.6
+        tone = _tone_with_harmonics(
+            hz_from_midi(65),
+            0.45,
+            amplitude=0.45,
+            harmonics=(1.0, 0.25),
+            attack=0.008,
+            release=0.02,
+        )
+        _mix_into(buffer, start, tone, sample_rate)
+    return buffer
+
+
+def chant_glissando(sample_rate: int = SAMPLE_RATE) -> array:
+    """Deux notes tenues (La3 puis Mi4) reliées par un court portamento continu."""
+
+    duration = 2.6
+    buffer = array("f", [0.0] * int(round(duration * sample_rate)))
+    first = _tone_with_harmonics(
+        hz_from_midi(57), 1.0, amplitude=0.45, harmonics=(1.0, 0.25), attack=0.01, release=0.01
+    )
+    _mix_into(buffer, 0.0, first, sample_rate)
+    glide = _glide_between(hz_from_midi(57), hz_from_midi(64), 0.98, 1.16, sample_rate=sample_rate)
+    _mix_into(buffer, 0.98, glide, sample_rate)
+    second = _tone_with_harmonics(
+        hz_from_midi(64), 1.2, amplitude=0.45, harmonics=(1.0, 0.25), attack=0.01, release=0.02
+    )
+    _mix_into(buffer, 1.16, second, sample_rate)
+    return buffer
+
+
 SYNTHETIC_GENERATORS = {
     "sinus-440-synthetique": lambda: sine(440.0, 2.0, 0.5),
     "melodie-trois-notes": melody_three_notes,
@@ -158,4 +234,7 @@ SYNTHETIC_GENERATORS = {
     "melodie-harmonique": melody_harmonic,
     "voix-mixee-accompagnement": mixed_voice_accompaniment,
     "controle-silence-bruit": negative_silence_noise,
+    "chant-notes-tenues": chant_notes_tenues,
+    "chant-notes-repetees": chant_notes_repetees,
+    "chant-glissando": chant_glissando,
 }
