@@ -147,6 +147,97 @@ class DocumentationTests(unittest.TestCase):
         self.assertNotIn("fusion trou <= 80 ms", creating)
         self.assertNotIn("pas par défaut de 10 ms", tool_readme)
 
+
+    def test_lyrics_alignment_guide_validation_report_and_import_are_documented(self) -> None:
+        guide_path = REPO_ROOT / "docs" / "lyrics-alignment.md"
+        validation_path = REPO_ROOT / "docs" / "lyrics-alignment-validation.md"
+        self.assertTrue(guide_path.is_file())
+        self.assertTrue(validation_path.is_file())
+        guide = guide_path.read_text(encoding="utf-8")
+        validation = validation_path.read_text(encoding="utf-8")
+        for section in (
+            "## 1. Syllabisation multilingue déterministe",
+            "## 2. Alignement déterministe syllabes ↔ notes",
+            "## 3. Backend IA local optionnel et repli (#76)",
+            "## 4. Mélismes, exports et relecture (#77)",
+            "## 5. Validation reproductible, corpus et import dans l’application (#78)",
+        ):
+            self.assertIn(section, guide)
+        for keyword in (
+            "python3 tools/chart/evaluate_alignment.py",
+            "docs/lyrics-alignment-validation.json",
+            "docs/lyrics-alignment-validation.md",
+            "tools/chart/corpus/alignment/",
+            "11 cas synthétiques",
+            "SHA-256",
+            "précision, rappel et F1",
+            "11 / 11 cas",
+            "38 / 38 paires",
+            "4 / 4 mélismes",
+            "0,000 ms",
+            "validateChart",
+            "loadSessionSong",
+            "Import",
+            "session-alignment-summary",
+            "lyrics-aligned.lrc",
+            "Non vérifié",
+            "voix chantée réelle",
+            "modèle IA local",
+            "GPU CUDA/MPS",
+        ):
+            haystack = guide if any(char.isupper() for char in keyword) else guide.lower()
+            self.assertIn(keyword, haystack)
+        for section in (
+            "## Environnement et honnêteté de mesure",
+            "## Méthode et métriques",
+            "## Corpus",
+            "## Seuils et interprétation",
+            "## Résultats par cas",
+            "## Agrégats",
+            "## Limites explicites",
+            "## Ce qui reste non vérifié",
+            "## Relancer l’évaluation",
+        ):
+            self.assertIn(section, validation)
+        for keyword in (
+            "11 / 11 cas exacts",
+            "fr-melisme-cinq-notes",
+            "ja-sakura-hiragana",
+            "aucun réseau",
+            "0.000",
+            "python3 tools/chart/evaluate_alignment.py",
+        ):
+            self.assertIn(keyword, validation)
+        for document in (guide_path, validation_path):
+            text = document.read_text(encoding="utf-8")
+            for target in re.findall(r"\[[^\]]+\]\(([^)]+)\)", text):
+                if target.startswith(("http://", "https://", "#")):
+                    continue
+                relative = target.split("#", 1)[0]
+                resolved = (document.parent / relative).resolve()
+                self.assertTrue(
+                    resolved.exists(),
+                    f"lien documentaire cassé dans {document.name} : {target}",
+                )
+        root_readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
+        tool_readme = (TOOLS_DIR / "README.md").read_text(encoding="utf-8")
+        corpus_readme = (TOOLS_DIR / "corpus" / "README.md").read_text(encoding="utf-8")
+        changelog = (REPO_ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
+        auto_chart = (REPO_ROOT / "docs" / "auto-chart.md").read_text(encoding="utf-8")
+        for text in (root_readme, tool_readme, corpus_readme, changelog):
+            self.assertIn("docs/lyrics-alignment-validation.md", text)
+        for text in (root_readme, tool_readme, changelog):
+            self.assertIn("docs/lyrics-alignment.md", text)
+        self.assertIn("corpus/alignment/", tool_readme)
+        self.assertIn("alignment/manifest.json", corpus_readme)
+        self.assertIn("docs/alignment-backends.md", root_readme)
+        self.assertIn("docs/alignment-backends.md", tool_readme)
+        self.assertIn("lyrics-alignment-validation.md", auto_chart)
+        for keyword in ("#72 à #78", "11 cas", "SHA-256", "143 tests"):
+            self.assertIn(keyword, changelog)
+        self.assertIn("11 cas", root_readme)
+        self.assertIn("corpus/alignment", root_readme)
+
     def test_readme_and_tool_readme_document_licenses_and_limits(self) -> None:
         tool_readme = (TOOLS_DIR / "README.md").read_text(encoding="utf-8")
         self.assertIn("Demucs", tool_readme)

@@ -1,0 +1,69 @@
+{
+  "id": "fr-elision-filtree-srt",
+  "title": "Élision française avec balises et emoji filtrés",
+  "language": "fr",
+  "duration": 1.6,
+  "notes": [
+    {
+      "start": 0,
+      "end": 0.4,
+      "midi": 60,
+      "confidence": 0.9
+    },
+    {
+      "start": 0.4,
+      "end": 0.8,
+      "midi": 62,
+      "confidence": 0.9
+    },
+    {
+      "start": 0.8,
+      "end": 1.2,
+      "midi": 64,
+      "confidence": 0.9
+    },
+    {
+      "start": 1.2,
+      "end": 1.6,
+      "midi": 65,
+      "confidence": 0.9
+    }
+  ],
+  "expected": {
+    "lines": [
+      {
+        "lyricIndex": 0,
+        "syllables": [
+          {
+            "text": "L'a",
+            "noteIndices": [0],
+            "melisma": false,
+            "start": 0,
+            "end": 0.4
+          },
+          {
+            "text": "mour",
+            "noteIndices": [1],
+            "melisma": false,
+            "start": 0.4,
+            "end": 0.8
+          },
+          {
+            "text": "d'é",
+            "noteIndices": [2],
+            "melisma": false,
+            "start": 0.8,
+            "end": 1.2
+          },
+          {
+            "text": "té",
+            "noteIndices": [3],
+            "melisma": false,
+            "start": 1.2,
+            "end": 1.6
+          }
+        ]
+      }
+    ]
+  }
+}

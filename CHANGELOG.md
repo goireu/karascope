@@ -5,6 +5,74 @@ partir de la version 1.0.0 ; aucun tag n’est créé automatiquement par le dé
 
 ## [Non publié] — 2026-12-24
 
+### Alignement syllabique des paroles sur les notes (#72 à #78)
+
+#### Ajouté
+
+- **Modèle de données syllabique rétrocompatible (#73)** : champ optionnel `alignment` dans
+  `chart.json` (`schemaVersion` reste `1`, `alignment.version: 1`), validation stricte des clés,
+  lignes/syllabes, `noteIndices`, `melisma`, confiances, bornes temporelles et de texte dans le
+  miroir Python et `validateChart`, exposition par `songLoader` et helpers de session
+  (`getAlignmentLine`, `getAlignedSyllables`, `summarizeAlignment`, `formatAlignmentSummary`),
+  fixture partagée, tests et documentation [`docs/chart-format.md`](docs/chart-format.md).
+- **Syllabisation multilingue déterministe (#74)** : module stdlib pur
+  `tools/chart/karascope_chart/syllabify.py` avec offsets exacts (`text`/`start`/`end`/`wordIndex`),
+  invariants de reconstruction sans perte, règles `fr`/`en`/`es`/`it`, repli par grappes pour
+  `ja`/`zh`/`ar` et alphabets non latins, CLI autonome, `SYLLABIFIER_VERSION = "syllabify-v1"` et
+  19 tests dédiés.
+- **Aligneur déterministe syllabes-notes (#75)** : programme dynamique ordonné dans
+  `tools/chart/karascope_chart/align.py` (fenêtres de ligne avec tolérance 0,15 s, mélismes
+  consécutifs sans franchir un silence > 0,20 s, notes répétées distinctes, partage borné des notes
+  courtes ≤ 0,25 s, confiance calculée, syllabes sans note sans invention), parseur unifié
+  LRC/SRT filtré `lyrics.py`, options CLI françaises validées et intégration `auto-chart`
+  (`chart.json`, `summary.json`, `manifest.json`, `report.md`).
+- **Backend IA local optionnel et repli explicite (#76)** : protocole injectable
+  `AlignmentBackend`, adaptateur `LocalAiAlignmentBackend` avec chemin de modèle explicite,
+  device `auto/cpu/gpu/mps`, mode hors ligne imposé et sondes injectables ; repli automatique et
+  traçable sur `deterministic-dp-v1` (`fallback: true`, `fallbackReason`, avertissements) dans le
+  chart, le résumé, le manifeste, les journaux et le rapport ; étude comparative et limites dans
+  [`docs/alignment-backends.md`](docs/alignment-backends.md). Aucun poids, réseau, `onnxruntime-web`
+  ou Python dans le bundle web.
+- **Mélismes et exports relisibles (#77)** : export `alignment.json` versionné
+  (`format: karascope-alignment`, `formatVersion: 1`, résumé global et par ligne, écriture
+  atomique, parseur/validateur strict), `lyrics-aligned.lrc` enrichi par balises de mots
+  `<mm:ss.xxx>` avec métadonnées `[ti]`/`[ar]`/`[offset:0]` et repli LRC standard, couverture
+  mélismes 2/3/5 notes, notes répétées, silence, note partagée, ponctuation/élision filtrée ;
+  `--no-alignment` supprime les exports ; guide complet
+  [`docs/lyrics-alignment.md`](docs/lyrics-alignment.md).
+- **Corpus, métriques, documentation et import/affichage (#78)** : corpus synthétique séparé de
+  **11 cas** dans `tools/chart/corpus/alignment/` (manifeste, LRC/SRT, annotations, provenance,
+  droits, SHA-256, aucun audio ni œuvre protégée), script `tools/chart/evaluate_alignment.py`
+  calculant précision/rappel/F1 d’affectation, exactitude par syllabe, mélismes, erreurs de bornes
+  en ms et syllabes sans note ; rapports versionnés
+  [`docs/lyrics-alignment-validation.md`](docs/lyrics-alignment-validation.md) et
+  [`docs/lyrics-alignment-validation.json`](docs/lyrics-alignment-validation.json) régénérables
+  (11/11 cas exacts, F1 1,000, 38/38 paires, 4/4 mélismes, 2/2 syllabes sans note, bornes 0 ms,
+  0 erreur de schéma) ; résumé d’alignement affiché à l’import et en session ; guide, README,
+  README outil et corpus mis à jour.
+
+#### Tests et validation
+
+- Suite Python stdlib (`python3 tools/chart/run_tests.py`, 143 tests) : modèle, syllabisation,
+  aligneur, backend simulé/repli, exports et validation LRC/JSON, corpus et intégrité SHA-256,
+  métriques, régénération rapports, CLI et liens documentaires.
+- Contrats TypeScript/Vitest : `alignmentContract.test.ts` (CLI réelle → `validateChart` →
+  `loadSessionSong`, exports relisibles, repli), `alignment.test.ts` (helpers de résumé),
+  `ImportPage.test.tsx` et `SessionPage.test.tsx` (affichage du résumé, conservation du champ) ;
+  parcours Chromium `e2e/lyrics-alignment.spec.ts` (import chart aligné + LRC enrichi, résumé en
+  session, aucune erreur console) ; aucune nouvelle dépendance web.
+
+#### Limites et validations non effectuées
+
+- Le corpus est entièrement synthétique (paroles inventées, notes MIDI explicites) : aucune
+  performance sur voix chantée réelle, aucun enregistrement sous droits annoté manuellement et
+  aucune qualité perçue des frontières/mélismes sur voix humaine ne sont vérifiés.
+- Aucun vrai modèle IA local, poids, runtime neuronal, GPU CUDA/MPS réel ni téléchargement réseau
+  ne sont disponibles ici ; seuls le backend déterministe et des adaptateurs/sondes injectés sont
+  testés. Ces critères restent explicitement non vérifiés dans le rapport #78.
+- Les navigateurs autres que Chromium headless/Playwright et appareils physiques restent hors
+  validation.
+
 ### Création automatique de partition et garde-fous (#65 à #71)
 
 #### Ajouté

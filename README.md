@@ -289,6 +289,17 @@ GPU et enregistrements réels sous droits restent non vérifiés dans cet enviro
 L’outil n’est jamais importé par l’application ni copié dans `dist/` ; `npm run verify:release`
 refuse code Python, modèles et poids dans le bundle.
 
+L’**alignement syllabique des paroles** sur les notes (`--lyrics paroles.lrc|paroles.srt`) est
+documenté dans [`docs/lyrics-alignment.md`](docs/lyrics-alignment.md) : syllabisation multilingue
+déterministe, aligneur DP, mélismes, exports `alignment.json` et `lyrics-aligned.lrc`, backend IA
+local optionnel avec repli explicite ([`docs/alignment-backends.md`](docs/alignment-backends.md)),
+et import/affichage du résumé dans l’application. Le corpus synthétique dédié de **11 cas**
+([`tools/chart/corpus/alignment/`](tools/chart/corpus/alignment/)) et le rapport versionné
+(11/11 exacts, F1 1,000, mélismes 4/4, bornes 0 ms) sont dans
+[`docs/lyrics-alignment-validation.md`](docs/lyrics-alignment-validation.md) et
+[`docs/lyrics-alignment-validation.json`](docs/lyrics-alignment-validation.json) ; aucun modèle,
+poids, GPU ni audio réel sous droits n’est utilisé dans cette validation hors ligne.
+
 ## Scripts de développement
 
 | Commande                       | Rôle                                                                                                  |
@@ -351,8 +362,9 @@ public/      icônes PWA, manifeste, exemple de partition, démo « Au clair de 
   `e2e/mobile.spec.ts` (vue compacte, safe areas, paysage, DPR, latence mobile),
   `e2e/pwa-offline.spec.ts` (manifeste, précache, rechargement et lecture réseau coupé) et
   `e2e/evolutions.spec.ts` (score, bilan, transposition, assistant LRC, boucle A-B, enregistrement
-  local et affichage optionnel du score et du résumé), ainsi que `e2e/import-srt.spec.ts` (import
-  SRT filtré jusqu’à la session, erreurs SRT et non-régression LRC filtré).
+  local et affichage optionnel du score et du résumé), `e2e/import-srt.spec.ts` (import SRT filtré
+  jusqu’à la session, erreurs SRT et non-régression LRC filtré) et `e2e/lyrics-alignment.spec.ts`
+  (import d’un chart aligné et de son LRC enrichi, affichage du résumé en session).
 - Le workflow `.github/workflows/ci.yml` exécute sur chaque `push` et `pull_request` : `npm ci`,
   `typecheck`, `lint`, `format:check`, `npm test`, `build` et les tests E2E Chromium. Aucun secret
   n’est requis et aucun déploiement n’est déclenché.
@@ -383,5 +395,8 @@ public/      icônes PWA, manifeste, exemple de partition, démo « Au clair de 
 - [`docs/extraction-f0-backends.md`](docs/extraction-f0-backends.md) — comparaison des backends F0 CREPE/pYIN à 25 ms.
 - [`docs/extraction-validation.md`](docs/extraction-validation.md) — ancien corpus 7 extraits, métriques et seuils de validation de l’extraction (#56).
 - [`docs/creating-charts.md`](docs/creating-charts.md) — guide de création de partitions : sources, droits, tutoriel CLI, checklist et retouches.
+- [`docs/lyrics-alignment.md`](docs/lyrics-alignment.md) — guide complet de l’alignement syllabique : syllabisation multilingue, aligneur déterministe, mélismes, exports `alignment.json`/`lyrics-aligned.lrc`, backend IA local optionnel avec repli, import et affichage.
+- [`docs/lyrics-alignment-validation.md`](docs/lyrics-alignment-validation.md) — rapport versionné du corpus synthétique d’alignement (11 cas), métriques, seuils, limites et critères non vérifiés ([JSON](docs/lyrics-alignment-validation.json)).
+- [`docs/alignment-backends.md`](docs/alignment-backends.md) — contrat du backend IA local optionnel, repli explicite et étude comparative.
 - [`docs/evolutions-v1.1.md`](docs/evolutions-v1.1.md) — score/combo, bilan, transposition, assistant LRC, boucle A-B, enregistrement local et critères non exécutés.
 - [`CHANGELOG.md`](CHANGELOG.md) — historique des versions.

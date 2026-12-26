@@ -1,0 +1,74 @@
+{
+  "id": "en-deux-lignes-srt",
+  "title": "Deux lignes SRT anglaises sur quatre notes",
+  "language": "en",
+  "duration": 2.0,
+  "notes": [
+    {
+      "start": 0,
+      "end": 0.5,
+      "midi": 60,
+      "confidence": 0.9
+    },
+    {
+      "start": 0.5,
+      "end": 1,
+      "midi": 62,
+      "confidence": 0.9
+    },
+    {
+      "start": 1,
+      "end": 1.5,
+      "midi": 64,
+      "confidence": 0.9
+    },
+    {
+      "start": 1.5,
+      "end": 2,
+      "midi": 65,
+      "confidence": 0.9
+    }
+  ],
+  "expected": {
+    "lines": [
+      {
+        "lyricIndex": 0,
+        "syllables": [
+          {
+            "text": "Go",
+            "noteIndices": [0],
+            "melisma": false,
+            "start": 0,
+            "end": 0.5
+          },
+          {
+            "text": "now",
+            "noteIndices": [1],
+            "melisma": false,
+            "start": 0.5,
+            "end": 1
+          }
+        ]
+      },
+      {
+        "lyricIndex": 1,
+        "syllables": [
+          {
+            "text": "Sing",
+            "noteIndices": [2],
+            "melisma": false,
+            "start": 1,
+            "end": 1.5
+          },
+          {
+            "text": "high",
+            "noteIndices": [3],
+            "melisma": false,
+            "start": 1.5,
+            "end": 2
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -186,6 +186,34 @@ uniquement `lyrics`). Les options de langue, seuils et backend IA local optionne
 dans [`docs/lyrics-alignment.md`](../../docs/lyrics-alignment.md) et
 [`docs/alignment-backends.md`](../../docs/alignment-backends.md).
 
+## Alignement syllabique des paroles et validation (#72 à #78)
+
+Le guide complet est [`docs/lyrics-alignment.md`](../../docs/lyrics-alignment.md) ; le contrat du
+backend local optionnel et son étude sont dans
+[`docs/alignment-backends.md`](../../docs/alignment-backends.md). Modules concernés :
+`karascope_chart/syllabify.py` (découpage multilingue avec offsets exacts),
+`karascope_chart/align.py` (programme dynamique déterministe syllabes/notes, mélismes, note courte
+partagée), `karascope_chart/alignment_backend.py` (adaptateur IA local optionnel et repli),
+`karascope_chart/alignment_export.py` (`alignment.json` versionné et `lyrics-aligned.lrc`) et
+`karascope_chart/alignment_evaluation.py` (métriques).
+
+Le corpus synthétique dédié compte **11 cas** libres de droits dans
+[`corpus/alignment/`](corpus/alignment/) (manifeste avec provenance, droits et SHA-256 des paroles
+et annotations, sans audio ni œuvre protégée). L’évaluation hors ligne est régénérable :
+
+```bash
+python3 tools/chart/evaluate_alignment.py \
+  --json docs/lyrics-alignment-validation.json \
+  --markdown docs/lyrics-alignment-validation.md
+python3 tools/chart/evaluate_alignment.py --case fr-melisme-cinq-notes
+```
+
+Le rapport versionné [`docs/lyrics-alignment-validation.md`](../../docs/lyrics-alignment-validation.md)
+(JSON [`docs/lyrics-alignment-validation.json`](../../docs/lyrics-alignment-validation.json)) donne
+les métriques d’affectation, d’exactitude par syllabe, de mélismes, de bornes en millisecondes et
+de syllabes sans note, les seuils proposés et les limites non vérifiées. Résultat local : 11/11 cas
+exacts, F1 1,000, 4/4 mélismes, 0 ms d’erreur de bornes.
+
 ## Corpus de validation enrichi et métriques (#56, #70)
 
 Le corpus local libre de droits est décrit dans

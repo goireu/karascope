@@ -1,0 +1,37 @@
+{
+  "id": "fr-note-courte-partagee",
+  "title": "Note courte partagée par deux syllabes",
+  "language": "fr",
+  "duration": 0.4,
+  "notes": [
+    {
+      "start": 0,
+      "end": 0.2,
+      "midi": 60,
+      "confidence": 0.8
+    }
+  ],
+  "expected": {
+    "lines": [
+      {
+        "lyricIndex": 0,
+        "syllables": [
+          {
+            "text": "La",
+            "noteIndices": [0],
+            "melisma": false,
+            "start": 0,
+            "end": 0.1
+          },
+          {
+            "text": "la",
+            "noteIndices": [0],
+            "melisma": false,
+            "start": 0.1,
+            "end": 0.2
+          }
+        ]
+      }
+    ]
+  }
+}

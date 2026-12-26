@@ -404,6 +404,7 @@ export function createUiSessionEnv(options: UiSessionEnvOptions = {}) {
       audio: new Blob([new Uint8Array([1, 2, 3, 4])], { type: 'audio/wav' }),
       lrcText: options.lrcText,
       lyrics,
+      ...(chart.alignment ? { alignment: chart.alignment } : {}),
       source: 'files',
     };
   });

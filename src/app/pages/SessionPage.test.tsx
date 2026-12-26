@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
@@ -788,5 +790,39 @@ describe('SessionPage — préférences d’affichage en direct (#40)', () => {
     await waitFor(() =>
       expect(screen.getByTestId('session-screen')).toHaveAttribute('data-high-contrast', 'false'),
     );
+  });
+});
+
+describe('SessionPage — alignement syllabique chargé depuis la partition (#78)', () => {
+  it('affiche le résumé d’alignement (syllabes, mélismes) sans régression', async () => {
+    const alignedChart = JSON.parse(
+      readFileSync(
+        resolve(process.cwd(), 'tools', 'chart', 'tests', 'fixtures', 'alignment-valid.json'),
+        'utf8',
+      ),
+    ) as typeof UI_CHART;
+    const { env } = renderSession({
+      chart: alignedChart,
+      duration: alignedChart.duration,
+      lyrics: [
+        { start: 0, end: 2, text: 'La lu ne' },
+        { start: 2, end: 4, text: "Oh, l'é" },
+      ],
+    });
+    await waitForStatus('ready');
+    expect(screen.getByTestId('session-alignment-summary')).toHaveTextContent(
+      'Alignement syllabique : 2 ligne(s), 5 syllabe(s), 1 mélisme(s)',
+    );
+    expect(screen.getByTestId('session-song-title')).toHaveTextContent('Alignement fixture');
+    act(() => {
+      env.controller.seek(0.5);
+    });
+    expect(screen.getByTestId('lyrics-current')).toHaveTextContent('La lu ne');
+  });
+
+  it('n’affiche aucun résumé d’alignement quand la partition n’en contient pas', async () => {
+    renderSession();
+    await waitForStatus('ready');
+    expect(screen.queryByTestId('session-alignment-summary')).not.toBeInTheDocument();
   });
 });

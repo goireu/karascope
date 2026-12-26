@@ -1,0 +1,69 @@
+{
+  "id": "fr-notes-repetees",
+  "title": "Quatre notes répétées de même hauteur",
+  "language": "fr",
+  "duration": 1.0,
+  "notes": [
+    {
+      "start": 0,
+      "end": 0.25,
+      "midi": 60,
+      "confidence": 0.85
+    },
+    {
+      "start": 0.25,
+      "end": 0.5,
+      "midi": 60,
+      "confidence": 0.85
+    },
+    {
+      "start": 0.5,
+      "end": 0.75,
+      "midi": 60,
+      "confidence": 0.85
+    },
+    {
+      "start": 0.75,
+      "end": 1,
+      "midi": 60,
+      "confidence": 0.85
+    }
+  ],
+  "expected": {
+    "lines": [
+      {
+        "lyricIndex": 0,
+        "syllables": [
+          {
+            "text": "La",
+            "noteIndices": [0],
+            "melisma": false,
+            "start": 0,
+            "end": 0.25
+          },
+          {
+            "text": "la",
+            "noteIndices": [1],
+            "melisma": false,
+            "start": 0.25,
+            "end": 0.5
+          },
+          {
+            "text": "la",
+            "noteIndices": [2],
+            "melisma": false,
+            "start": 0.5,
+            "end": 0.75
+          },
+          {
+            "text": "la",
+            "noteIndices": [3],
+            "melisma": false,
+            "start": 0.75,
+            "end": 1
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,71 @@
+{
+  "schemaVersion": 1,
+  "id": "melodie-trois-notes",
+  "title": "Mélodie alignée",
+  "duration": 3.0,
+  "notes": [
+    {
+      "start": 0.0,
+      "end": 0.8125,
+      "midi": 57,
+      "confidence": 0.9605
+    },
+    {
+      "start": 0.9875,
+      "end": 1.8125,
+      "midi": 60,
+      "confidence": 0.9723
+    },
+    {
+      "start": 1.9875,
+      "end": 2.8125,
+      "midi": 64,
+      "confidence": 0.9802
+    }
+  ],
+  "artist": "Synthétique",
+  "credits": "Signal synthétique local",
+  "lyrics": [
+    {
+      "start": 0.0,
+      "end": 3.0,
+      "text": "Oh là"
+    }
+  ],
+  "alignment": {
+    "version": 1,
+    "engine": "deterministic-dp-v1",
+    "backend": "deterministic",
+    "fallback": false,
+    "lines": [
+      {
+        "lyricIndex": 0,
+        "text": "Oh là",
+        "start": 0.0,
+        "end": 3.0,
+        "syllables": [
+          {
+            "text": "Oh",
+            "start": 0.0,
+            "end": 0.8125,
+            "noteIndices": [0],
+            "melisma": false,
+            "confidence": 0.9605,
+            "textStart": 0,
+            "textEnd": 2
+          },
+          {
+            "text": "là",
+            "start": 0.9875,
+            "end": 2.8125,
+            "noteIndices": [1, 2],
+            "melisma": true,
+            "confidence": 0.9482,
+            "textStart": 3,
+            "textEnd": 5
+          }
+        ]
+      }
+    ]
+  }
+}

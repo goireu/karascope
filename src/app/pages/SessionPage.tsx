@@ -16,6 +16,7 @@ import { SummaryPanel } from '../session/SummaryPanel';
 import { TransportBar } from '../session/TransportBar';
 import { restartSession } from '../session/actions';
 import { formatTime } from '../session/format';
+import { formatAlignmentSummary } from '../../session/alignment';
 import {
   COMPACT_LANE_WINDOW_SECONDS,
   useCompactSessionLayout,
@@ -242,6 +243,11 @@ function SessionScreen({ controller }: SessionScreenProps) {
               </span>
             ) : null}
           </p>
+          {song?.alignment ? (
+            <p className="panel__hint" data-testid="session-alignment-summary">
+              Alignement syllabique : {formatAlignmentSummary(song.alignment)}
+            </p>
+          ) : null}
         </div>
         <div className="session-song__status">
           <span className="session-status-pill" data-testid="session-status" data-status={status}>

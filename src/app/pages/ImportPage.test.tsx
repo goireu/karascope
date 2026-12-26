@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
@@ -508,5 +510,63 @@ describe('ImportPage — paroles SRT et filtrage', () => {
     expect(await screen.findByTestId('import-lrc-ok')).toHaveTextContent(/LRC valide/);
     expect(screen.getByTestId('import-lrc-ok')).toHaveTextContent(/1 ligne/);
     expect(screen.getByTestId('import-next-files')).toBeEnabled();
+  });
+});
+
+describe('ImportPage — partition avec alignement syllabique (#78)', () => {
+  it('affiche le résumé d’alignement, le conserve et l’expose au chargement', async () => {
+    const user = userEvent.setup();
+    const databaseName = `karascope-import-align-test-${Date.now()}`;
+    const storageFactory = vi.fn(() => openSongStorage({ databaseName }));
+    renderImport({ decodeAudio: decodeOk, storageFactory });
+
+    const alignedChart = JSON.parse(
+      readFileSync(
+        resolve(process.cwd(), 'tools', 'chart', 'tests', 'fixtures', 'alignment-valid.json'),
+        'utf8',
+      ),
+    ) as typeof validChart;
+    await user.upload(screen.getByLabelText(/Fichier audio/), makeAudio());
+    await screen.findByTestId('import-audio-ok');
+    await user.click(screen.getByTestId('import-next-audio'));
+    await user.upload(
+      screen.getByLabelText(/Partition chart.json/),
+      makeText('chart-aligne.json', JSON.stringify(alignedChart), 'application/json'),
+    );
+    expect(await screen.findByTestId('import-alignment-ok')).toHaveTextContent(
+      '2 ligne(s), 5 syllabe(s), 1 mélisme(s)',
+    );
+    const alignedLrc = [
+      '[ti:Alignement fixture]',
+      '[00:00.000]<00:00.000>La <00:00.500>lu <00:01.000>ne',
+      "[00:02.000]<00:02.000>Oh, <00:02.500>l'é",
+      '',
+    ].join('\n');
+    await user.upload(
+      screen.getByLabelText(/Paroles LRC ou SRT/),
+      makeText('lyrics-aligned.lrc', alignedLrc),
+    );
+    expect(await screen.findByTestId('import-lrc-ok')).toHaveTextContent(/LRC valide/);
+    await user.click(screen.getByTestId('import-next-files'));
+    expect(screen.getByTestId('summary-alignment')).toHaveTextContent(
+      '2 ligne(s), 5 syllabe(s), 1 mélisme(s)',
+    );
+    await user.click(screen.getByTestId('import-save'));
+    await waitFor(() =>
+      expect(screen.getByTestId('location')).toHaveTextContent('/session?song=alignement-fixture'),
+    );
+
+    const check = await openSongStorage({ databaseName });
+    const stored = await check.getSong('alignement-fixture');
+    expect(stored.chart.alignment).toEqual(alignedChart.alignment);
+    check.close();
+
+    const loaded = await loadSessionSong({
+      songId: 'alignement-fixture',
+      storageFactory: () => openSongStorage({ databaseName }),
+    });
+    expect(loaded.alignment?.lines[1]?.syllables[1]?.melisma).toBe(true);
+    expect(loaded.lyrics[0]?.text).toBe('La lu ne');
+    await deleteKarascopeDatabase(databaseName);
   });
 });

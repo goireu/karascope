@@ -36,7 +36,7 @@ import {
   type Preferences,
   type PreferencesListener,
 } from '../storage/preferences';
-import type { LyricsLine, PitchPoint, TargetNote } from '../song/types';
+import type { Alignment, LyricsLine, PitchPoint, TargetNote } from '../song/types';
 import {
   INITIAL_SESSION_STATE,
   reduceSessionState,
@@ -117,6 +117,8 @@ export interface SessionSnapshot {
     hasLyrics: boolean;
     hasNotes: boolean;
     hasPitchCurve: boolean;
+    /** Alignement syllabique optionnel chargé depuis la partition. */
+    alignment?: Alignment;
   } | null;
   notes: readonly TargetNote[];
   lyrics: readonly LyricsLine[];
@@ -707,6 +709,7 @@ export class SessionController {
             hasLyrics: this.lyrics.length > 0,
             hasNotes: this.notes.length > 0,
             hasPitchCurve: this.pitchCurve.length > 0,
+            ...(this.song.alignment ? { alignment: this.song.alignment } : {}),
           }
         : null,
       notes: this.notes,

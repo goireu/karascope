@@ -1,0 +1,56 @@
+{
+  "id": "fr-trois-syllabes-trois-notes",
+  "title": "Trois syllabes françaises sur trois notes",
+  "language": "fr",
+  "duration": 1.5,
+  "notes": [
+    {
+      "start": 0,
+      "end": 0.5,
+      "midi": 60,
+      "confidence": 0.95
+    },
+    {
+      "start": 0.5,
+      "end": 1,
+      "midi": 62,
+      "confidence": 0.9
+    },
+    {
+      "start": 1,
+      "end": 1.5,
+      "midi": 64,
+      "confidence": 0.85
+    }
+  ],
+  "expected": {
+    "lines": [
+      {
+        "lyricIndex": 0,
+        "syllables": [
+          {
+            "text": "La",
+            "noteIndices": [0],
+            "melisma": false,
+            "start": 0,
+            "end": 0.5
+          },
+          {
+            "text": "lu",
+            "noteIndices": [1],
+            "melisma": false,
+            "start": 0.5,
+            "end": 1
+          },
+          {
+            "text": "ne",
+            "noteIndices": [2],
+            "melisma": false,
+            "start": 1,
+            "end": 1.5
+          }
+        ]
+      }
+    ]
+  }
+}

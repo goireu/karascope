@@ -1,0 +1,58 @@
+{
+  "id": "fr-ligne-sans-note",
+  "title": "Ligne sans note fiable puis ligne alignée",
+  "language": "fr",
+  "duration": 2.0,
+  "notes": [
+    {
+      "start": 1,
+      "end": 1.5,
+      "midi": 60,
+      "confidence": 0.9
+    },
+    {
+      "start": 1.5,
+      "end": 2,
+      "midi": 62,
+      "confidence": 0.9
+    }
+  ],
+  "expected": {
+    "lines": [
+      {
+        "lyricIndex": 0,
+        "syllables": [
+          {
+            "text": "Sans",
+            "noteIndices": [],
+            "melisma": false
+          },
+          {
+            "text": "note",
+            "noteIndices": [],
+            "melisma": false
+          }
+        ]
+      },
+      {
+        "lyricIndex": 1,
+        "syllables": [
+          {
+            "text": "La",
+            "noteIndices": [0],
+            "melisma": false,
+            "start": 1,
+            "end": 1.5
+          },
+          {
+            "text": "la",
+            "noteIndices": [1],
+            "melisma": false,
+            "start": 1.5,
+            "end": 2
+          }
+        ]
+      }
+    ]
+  }
+}

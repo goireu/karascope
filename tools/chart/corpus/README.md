@@ -26,6 +26,30 @@ versionné ; les empreintes SHA-256 de chaque extrait sont dans le manifeste.
 | `chant-notes-repetees`      | `synthesis:chant_notes_repetees()`                                          | Synthétique, aucune restriction tierce                            | Six attaques de Fa4 séparées par 150 ms de silence ; notes répétées non fusionnées    |
 | `chant-glissando`           | `synthesis:chant_glissando()`                                               | Synthétique, aucune restriction tierce                            | La3 puis Mi4 reliés par un portamento continu (~180 ms) ; pas de notes intermédiaires |
 
+## Corpus synthétique d’alignement paroles/syllabes/notes (#78)
+
+Un corpus **séparé** du corpus auto-chart ci-dessus vit dans [`alignment/`](alignment/) :
+[`alignment/manifest.json`](alignment/manifest.json) décrit **11 cas synthétiques** libres de
+droits (paroles courtes inventées, notes MIDI explicites, annotations humaines) en LRC et SRT,
+langues `fr`, `en` et `ja`. Les fichiers `alignment/lyrics/` et `alignment/cases/` portent
+provenance, droits et empreintes SHA-256 vérifiées avant évaluation ; **aucun audio ni œuvre
+protégée** n’y est inclus.
+
+Les cas couvrent trois syllabes/trois notes, mélismes de 3 et 5 notes, quatre notes répétées,
+silence séparant deux mélismes, note courte partagée, ligne sans note fiable, ligne LRC décalée
+dans la tolérance, élision française filtrée, deux lignes SRT anglaises et hiragana japonais en
+repli par caractères. Évaluez-les et régénérez le rapport versionné avec :
+
+```bash
+python3 tools/chart/evaluate_alignment.py \
+  --json docs/lyrics-alignment-validation.json \
+  --markdown docs/lyrics-alignment-validation.md
+```
+
+Résultats et limites : [`docs/lyrics-alignment-validation.md`](../../docs/lyrics-alignment-validation.md)
+(11/11 cas exacts, F1 1,000, mélismes 4/4, bornes 0 ms sur ce corpus synthétique ; aucun modèle,
+poids, GPU ni audio réel sous droits).
+
 ## Annotation et limites
 
 - Pour la démo, l'annotation est le `chart.json` de référence ; les notes contiguës de même

@@ -294,6 +294,11 @@ python3 tools/chart/evaluate_auto_chart.py \
   --markdown docs/auto-chart-validation.md
 ```
 
+L’alignement syllabique des paroles (`--lyrics`) possède son propre corpus synthétique de 11 cas
+et son rapport versionné : [`docs/lyrics-alignment-validation.md`](lyrics-alignment-validation.md)
+et [`docs/lyrics-alignment-validation.json`](lyrics-alignment-validation.json) (11/11 cas exacts,
+F1 1,000, mélismes 4/4, bornes 0 ms ; limites et critères non vérifiés explicites).
+
 Résultats mesurés localement le 26/12/2026 avec les moteurs déterministes intégrés (aucun vrai
 modèle, poids ou GPU installé) :
 

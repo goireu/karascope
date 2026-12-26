@@ -1,0 +1,82 @@
+{
+  "id": "ja-sakura-hiragana",
+  "title": "Hiragana japonais en repli par caractères",
+  "language": "ja",
+  "duration": 1.0,
+  "notes": [
+    {
+      "start": 0,
+      "end": 0.2,
+      "midi": 60,
+      "confidence": 0.9
+    },
+    {
+      "start": 0.2,
+      "end": 0.4,
+      "midi": 62,
+      "confidence": 0.9
+    },
+    {
+      "start": 0.4,
+      "end": 0.6,
+      "midi": 64,
+      "confidence": 0.9
+    },
+    {
+      "start": 0.6,
+      "end": 0.8,
+      "midi": 65,
+      "confidence": 0.9
+    },
+    {
+      "start": 0.8,
+      "end": 1,
+      "midi": 67,
+      "confidence": 0.9
+    }
+  ],
+  "expected": {
+    "lines": [
+      {
+        "lyricIndex": 0,
+        "syllables": [
+          {
+            "text": "さ",
+            "noteIndices": [0],
+            "melisma": false,
+            "start": 0,
+            "end": 0.2
+          },
+          {
+            "text": "く",
+            "noteIndices": [1],
+            "melisma": false,
+            "start": 0.2,
+            "end": 0.4
+          },
+          {
+            "text": "ら",
+            "noteIndices": [2],
+            "melisma": false,
+            "start": 0.4,
+            "end": 0.6
+          },
+          {
+            "text": "さ",
+            "noteIndices": [3],
+            "melisma": false,
+            "start": 0.6,
+            "end": 0.8
+          },
+          {
+            "text": "く",
+            "noteIndices": [4],
+            "melisma": false,
+            "start": 0.8,
+            "end": 1
+          }
+        ]
+      }
+    ]
+  }
+}

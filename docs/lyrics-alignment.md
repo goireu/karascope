@@ -330,5 +330,105 @@ Avec alignement actif :
 - avec `--no-alignment`, aucun champ `alignment`, aucun export dédié et aucune sortie
   `alignment-json`/`aligned-lrc` ne sont produits ; `lyrics` reste présent.
 
-Le guide de validation pas à pas, les métriques versionnées et les critères non vérifiés sont
-détaillés dans [`docs/lyrics-alignment-validation.md`](lyrics-alignment-validation.md) (#78).
+## 5. Validation reproductible, corpus et import dans l’application (#78)
+
+### Corpus synthétique dédié et évaluation
+
+Le corpus d’alignement est **séparé** du corpus auto-chart (qui conserve ses 10 extraits) et vit
+dans [`tools/chart/corpus/alignment/`](../tools/chart/corpus/alignment/). Son manifeste
+[`manifest.json`](../tools/chart/corpus/alignment/manifest.json) décrit **11 cas synthétiques**
+libres de droits (paroles courtes inventées, notes MIDI explicites et annotations humaines),
+répartis en LRC et SRT, langues `fr`, `en` et `ja` :
+
+- syllabes simples (une syllabe par note), mélismes de 3 et 5 notes ;
+- notes répétées de même hauteur, silence séparant deux mélismes, note courte partagée ;
+- ligne sans note fiable, ligne LRC décalée dans la tolérance, élision française filtrée ;
+- deux lignes SRT anglaises et hiragana japonais en repli par caractères.
+
+Chaque entrée porte un identifiant unique, un titre, une langue, un format, le chemin de ses
+paroles et de son annotation, leurs empreintes **SHA-256**, une provenance (`source`), des droits
+(`rights`) et des particularités. L’évaluation vérifie les empreintes et la provenance avant tout
+calcul ; un fichier modifié, un format annoncé incohérent ou un manifeste incomplet est refusé avec
+un message français (code de sortie 2 en CLI). Aucun audio, aucune œuvre protégée, aucun modèle ni
+aucun poids n’est inclus dans ce corpus.
+
+```bash
+# Régénérer les rapports versionnés à partir du corpus local :
+python3 tools/chart/evaluate_alignment.py \
+  --json docs/lyrics-alignment-validation.json \
+  --markdown docs/lyrics-alignment-validation.md
+
+# Évaluer un seul cas (ou plusieurs avec --case répété) :
+python3 tools/chart/evaluate_alignment.py --case fr-melisme-cinq-notes
+```
+
+Le rapport JSON est déterministe (aucun horodatage, aucun temps mesuré, aucune valeur `NaN`/`Inf`)
+et le Markdown en est dérivé. Il documente l’environnement hors ligne, la méthode, les seuils
+proposés, les résultats par cas, les agrégats, les limites explicites et les critères non
+vérifiés. Les métriques mesurées sont :
+
+- **affectation** : précision, rappel et F1 des paires `(lyricIndex, position de syllabe, index de
+note)` — `paires correctes / paires produites`, `paires correctes / paires attendues` et moyenne
+  harmonique ;
+- **exactitude par syllabe** : syllabes dont le texte et la liste ordonnée `noteIndices`
+  correspondent exactement à l’annotation, divisées par `max(syllabes attendues, produites)` ;
+- **mélismes** : mélismes attendus (`melisma: true`) reproduits avec exactement les mêmes notes
+  consécutives, avec comptage des faux positifs et faux négatifs ;
+- **bornes** : erreur absolue en millisecondes entre début/fin produits et annotés des syllabes
+  alignées (nombre de mesures, moyenne, médiane et maximum) ;
+- **syllabes sans note** : conservation du texte avec `noteIndices: []` sans note inventée ;
+- **validation du schéma** : chaque alignement produit est contrôlé par le miroir Python #73
+  (`validate_chart_dict`) et le rapport compte les erreurs.
+
+Résultats versionnés du 26/12/2026 sur les 11 cas synthétiques, avec le moteur
+`deterministic-dp-v1` et `syllabify-v1` en bibliothèque standard Python uniquement : **11 / 11 cas
+exacts**, **38 / 38 paires syllabe-note** (précision, rappel et F1 à `1,000`), **32 / 32 syllabes**
+au texte et à l’affectation exacts, **4 / 4 mélismes** exacts (0 faux positif, 0 faux négatif),
+**2 / 2 syllabes sans note** exactes (0 note inventée), **60 mesures de bornes** avec une erreur
+moyenne et maximale de `0,000 ms`, et **0 erreur de validation** du schéma #73. Les seuils associés
+(F1 ≥ 1,00, syllabes exactes ≥ 1,00, mélismes ≥ 1,00, bornes ≤ 5 ms) sont **proposés pour ce corpus
+de référence** et non comme garantie universelle sur voix chantée réelle. Le rapport complet et
+les limites sont dans [`docs/lyrics-alignment-validation.md`](lyrics-alignment-validation.md) et
+[`docs/lyrics-alignment-validation.json`](lyrics-alignment-validation.json).
+
+### Import et affichage dans Karascope
+
+- Le `chart.json` aligné reste un schéma `1` optionnel : `validateChart` valide `alignment` avec
+  les mêmes règles strictes que le miroir Python, et `loadSessionSong` expose `alignment` sans
+  casser les charts existants (champ absent ignoré).
+- L’étape **Import** affiche dès la validation du chart un résumé français
+  (« Alignement syllabique : N ligne(s), M syllabe(s), K mélisme(s). ») puis le reprend dans le
+  récapitulatif avant enregistrement local ; la **Session** affiche le même résumé
+  (`session-alignment-summary`) sous le titre, sans ajouter de dépendance ni de Python au bundle.
+- Le fichier `lyrics-aligned.lrc` produit par la CLI est relisible par `parseLrc` (métadonnées
+  `[ti]`/`[ar]`/`[offset]`, balises de mots `<mm:ss.xxx>`) et peut être importé à la place d’un
+  LRC standard ; le détail syllabique et les mélismes restent dans `chart.json`/`alignment.json`.
+- Les helpers `src/session/alignment.ts` (`getAlignmentLine`, `getAlignedSyllables`,
+  `summarizeAlignment`, `formatAlignmentSummary`) fournissent le résumé déterministe à l’interface
+  et aux tests.
+- Un export `alignment.json` ou un LRC enrichi mal formé est refusé avec un message français clair
+  (format, version, clé inconnue, `melisma` incohérent, chevauchement, bornes de texte,
+  horodatage invalide) ; côté application, les erreurs de validation du chart citent le chemin
+  exact, par exemple `alignment.lines[0].syllables[0].confidence`.
+
+Parcours vérifiés automatiquement : tests Python du corpus, des métriques, de la régénération et
+de la CLI (`tools/chart/tests/test_alignment_evaluation.py`) ; contrat TypeScript CLI →
+`validateChart` → chargement et import (`src/song/alignmentContract.test.ts`) ; helpers et écrans
+(`src/session/alignment.test.ts`, `src/app/pages/ImportPage.test.tsx`,
+`src/app/pages/SessionPage.test.tsx`) ; parcours Chromium d’import d’un chart aligné et de son LRC
+enrichi avec affichage du résumé en session (`e2e/lyrics-alignment.spec.ts`).
+
+### Limites et critères non vérifiés
+
+- Les résultats portent sur 11 cas **synthétiques** : ils valident le contrat, la reproductibilité
+  et les cas limites, pas la qualité sur une voix chantée réelle ni les frontières perçues.
+- L’aligneur déterministe ne reconnaît ni phonèmes ni voyelles chantées ; la répartition de
+  mélismes ambigus (par exemple deux syllabes pour trois notes) et les notes parasites de
+  quantification demandent une relecture humaine.
+- La syllabisation reste orthographique et heuristique (exceptions, liaisons, dialectes, langues
+  non latines au-delà du repli par grappes non couverts).
+- **Non vérifié dans cet environnement** : exécution d’un vrai modèle IA local (poids et runtime
+  installés séparément), GPU CUDA/MPS réel, enregistrements chantés réels sous droits avec
+  annotation manuelle, qualité perçue sur voix humaine, navigateurs autres que Chromium
+  headless/Playwright et appareils physiques. Les tests utilisent le backend déterministe, le faux
+  backend injecté et le corpus synthétique local, sans réseau.

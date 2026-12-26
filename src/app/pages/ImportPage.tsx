@@ -16,6 +16,7 @@ import { openSongStorage, type SongStorage } from '../../storage';
 import type { Chart } from '../../song/types';
 import { Button, buttonClassName, Field } from '../../ui';
 import { formatTime } from '../session/format';
+import { formatAlignmentSummary } from '../../session/alignment';
 import { FileDropzone } from '../import/FileDropzone';
 import { MidiImportPanel } from '../import/MidiImportPanel';
 import { LrcSyncAssistant } from '../import/LrcSyncAssistant';
@@ -374,10 +375,17 @@ export function ImportPage({ decodeAudio, storageFactory }: ImportPageProps = {}
             </div>
 
             {chartImported ? (
-              <p className="panel__hint" data-testid="import-chart-ok">
-                Partition valide : {chartImported.chart.notes.length} note(s) cible, durée déclarée{' '}
-                {formatTime(chartImported.chart.duration)}.
-              </p>
+              <>
+                <p className="panel__hint" data-testid="import-chart-ok">
+                  Partition valide : {chartImported.chart.notes.length} note(s) cible, durée
+                  déclarée {formatTime(chartImported.chart.duration)}.
+                </p>
+                {chartImported.chart.alignment ? (
+                  <p className="panel__hint" data-testid="import-alignment-ok">
+                    Alignement syllabique : {formatAlignmentSummary(chartImported.chart.alignment)}.
+                  </p>
+                ) : null}
+              </>
             ) : !chartError ? (
               <p className="ui-field__hint" data-testid="chart-required">
                 La partition (chart.json) est obligatoire pour passer à l’étape suivante.
@@ -486,6 +494,14 @@ export function ImportPage({ decodeAudio, storageFactory }: ImportPageProps = {}
                   {chartImported.fileName} — {formatBytes(chartImported.size)}
                 </dd>
               </div>
+              {chartImported.chart.alignment ? (
+                <div>
+                  <dt>Alignement syllabique</dt>
+                  <dd data-testid="summary-alignment">
+                    {formatAlignmentSummary(chartImported.chart.alignment)}
+                  </dd>
+                </div>
+              ) : null}
             </dl>
 
             <div className="import-preview" data-testid="import-preview">
