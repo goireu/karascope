@@ -35,6 +35,7 @@ Le fichier est un objet JSON strict. `schemaVersion` doit valoir exactement `1`.
 | `lyrics`        | tableau de lignes | non         | lignes triées par `start` croissant ; voir ci-dessous                 |
 | `notes`         | tableau de notes  | oui         | peut être vide ; notes triées par `start` croissant ; voir ci-dessous |
 | `pitchCurve`    | tableau de points | non         | points triés par `t` croissant ; voir ci-dessous                      |
+| `alignment`     | objet alignement  | non         | alignement syllabique optionnel ; voir ci-dessous                     |
 
 Les textes sont nettoyés des espaces de début et de fin (`trim`) lors de la validation.
 
@@ -84,6 +85,66 @@ conservent leur ordre d’apparition.
 
 La courbe est affichée en pointillés fins dans le couloir lorsqu’elle est activée dans les
 Réglages ; elle ne remplace jamais la partition ni la voix mesurée.
+
+### Alignement syllabique (`alignment`, optionnel)
+
+L’alignement syllabique est un champ **optionnel** de `chart.json`. Son absence laisse les
+partitions existantes valides **à l’identique** : `schemaVersion` reste `1`. Le sous-schéma
+d’alignement porte sa propre version (`alignment.version`, actuellement `1`), ce qui permet de
+faire évoluer le détail de l’alignement sans invalider les charts qui n’en contiennent pas.
+Toutes les clés de `alignment` sont strictes : une clé inconnue est refusée avec le chemin
+`alignment`.
+
+| Champ `alignment` | Type    | Obligatoire | Contrainte                                                             |
+| ----------------- | ------- | ----------- | ---------------------------------------------------------------------- |
+| `version`         | entier  | oui         | exactement `1`                                                         |
+| `engine`          | texte   | oui         | non vide, 100 caractères maximum (ex. `deterministic-dp-v1`)           |
+| `backend`         | texte   | non         | non vide, 100 caractères maximum (`deterministic`, `local-ai`, etc.)   |
+| `fallback`        | booléen | non         | vrai lorsque le repli déterministe remplace un backend IA indisponible |
+| `fallbackReason`  | texte   | non         | non vide, 500 caractères maximum, raison lisible du repli              |
+| `lines`           | tableau | oui         | lignes alignées, référençant `lyrics` par index croissant et unique    |
+
+Chaque ligne alignée (`alignment.lines[]`) contient :
+
+| Champ        | Type    | Obligatoire | Contrainte                                                                   |
+| ------------ | ------- | ----------- | ---------------------------------------------------------------------------- |
+| `lyricIndex` | entier  | oui         | `≥ 0`, index d’une ligne de `lyrics[]`, croissant et unique entre lignes     |
+| `text`       | texte   | oui         | non vide, 500 caractères maximum ; même texte (espaces ignorés) que la ligne |
+| `start`      | nombre  | oui         | `≥ 0` seconde, `≤ duration`                                                  |
+| `end`        | nombre  | non         | strictement supérieur à `start`, `≤ duration`                                |
+| `syllables`  | tableau | oui         | syllabes ordonnées ; voir ci-dessous                                         |
+
+Chaque syllabe alignée (`alignment.lines[].syllables[]`) contient :
+
+| Champ         | Type              | Obligatoire | Contrainte                                                                                     |
+| ------------- | ----------------- | ----------- | ---------------------------------------------------------------------------------------------- |
+| `text`        | texte             | oui         | non vide, 200 caractères maximum ; accents, apostrophes et ponctuation attachée conservés      |
+| `start`       | nombre            | oui         | `≥ 0`, `≥ ligne.start - 1e-6`, `≤ duration`                                                    |
+| `end`         | nombre            | oui         | strictement supérieur à `start`, `≤ duration`, `≤ ligne.end + 1e-6` si la ligne a une fin      |
+| `noteIndices` | tableau d’entiers | oui         | index de `notes[]` valides, uniques et strictement croissants ; consécutifs pour un mélisme    |
+| `melisma`     | booléen           | oui         | vrai exactement si `noteIndices.length > 1`                                                    |
+| `confidence`  | nombre            | oui         | compris entre `0` et `1` inclus                                                                |
+| `textStart`   | entier            | non         | offset de début dans `line.text`, fourni avec `textEnd` (sinon les deux sont absents)          |
+| `textEnd`     | entier            | non         | offset de fin exclusif dans `line.text`, `textStart < textEnd`, bornes comprises dans la ligne |
+
+Règles de cohérence vérifiées par les deux validateurs (Python et application) :
+
+- **Bornes** : une syllabe ou une ligne a toujours `end > start` ; lignes et syllabes restent dans
+  `[0, duration]`. Les syllabes d’une ligne sont triées par `start` croissant.
+- **Chevauchements** : deux syllabes consécutives ne peuvent se chevaucher de plus de 0,02 s
+  (`SYLLABLE_OVERLAP_TOLERANCE_SECONDS`). Un léger chevauchement de queues de syllabe est toléré.
+- **Notes** : `noteIndices` ne peut référencer qu’une note existante, sans doublon ni index
+  décroissant ; les notes d’un mélisme sont **consécutives** (`[3, 4, 5]`), jamais discontinues.
+  Chaque syllabe doit recouvrir ses notes (tolérance 0,02 s). Une note ne peut appartenir qu’à
+  une seule syllabe, sauf le cas documenté d’une **note courte partagée par des syllabes
+  consécutives** (`noteIndices` de longueur 1 pour chacune) ; partager une note déjà incluse dans
+  un mélisme est refusé.
+- **Texte** : `line.text` correspond à la ligne de `lyrics[lyricIndex]` ; si `textStart`/`textEnd`
+  sont fournis, `line.text.slice(textStart, textEnd) === syllable.text`, sinon c’est refusé avec un
+  message sur les bornes.
+- **Champs manquants** : `text`, `start`, `end`, `noteIndices`, `melisma` et `confidence` sont
+  obligatoires sur chaque syllabe ; `version`, `engine` et `lines` sur l’alignement. Un champ
+  manquant est signalé par son chemin exact (`alignment.lines[0].syllables[0].confidence`).
 
 ### Exemple complet minimal
 
@@ -157,27 +218,136 @@ Réglages ; elle ne remplace jamais la partition ni la voix mesurée.
 }
 ```
 
+### Exemple avec alignement syllabique
+
+```json
+{
+  "schemaVersion": 1,
+  "id": "alignement-exemple",
+  "title": "Alignement d’exemple",
+  "duration": 4,
+  "lyrics": [
+    { "start": 0, "end": 2, "text": "La lu ne" },
+    { "start": 2, "end": 4, "text": "Oh, l'é" }
+  ],
+  "notes": [
+    { "start": 0, "end": 0.5, "midi": 60, "confidence": 0.9 },
+    { "start": 0.5, "end": 1, "midi": 62, "confidence": 0.9 },
+    { "start": 1, "end": 1.5, "midi": 64, "confidence": 0.9 },
+    { "start": 1.5, "end": 2, "midi": 65, "confidence": 0.9 },
+    { "start": 2, "end": 2.5, "midi": 67, "confidence": 0.9 },
+    { "start": 2.5, "end": 3, "midi": 69, "confidence": 0.9 },
+    { "start": 3, "end": 3.5, "midi": 71, "confidence": 0.9 }
+  ],
+  "alignment": {
+    "version": 1,
+    "engine": "deterministic-dp-v1",
+    "backend": "deterministic",
+    "fallback": false,
+    "lines": [
+      {
+        "lyricIndex": 0,
+        "text": "La lu ne",
+        "start": 0,
+        "end": 2,
+        "syllables": [
+          {
+            "text": "La",
+            "start": 0,
+            "end": 0.5,
+            "noteIndices": [0],
+            "melisma": false,
+            "confidence": 0.9,
+            "textStart": 0,
+            "textEnd": 2
+          },
+          {
+            "text": "lu",
+            "start": 0.5,
+            "end": 1,
+            "noteIndices": [1],
+            "melisma": false,
+            "confidence": 0.9,
+            "textStart": 3,
+            "textEnd": 5
+          },
+          {
+            "text": "ne",
+            "start": 1,
+            "end": 1.5,
+            "noteIndices": [2],
+            "melisma": false,
+            "confidence": 0.9,
+            "textStart": 6,
+            "textEnd": 8
+          }
+        ]
+      },
+      {
+        "lyricIndex": 1,
+        "text": "Oh, l'é",
+        "start": 2,
+        "end": 4,
+        "syllables": [
+          {
+            "text": "Oh,",
+            "start": 2,
+            "end": 2.5,
+            "noteIndices": [4],
+            "melisma": false,
+            "confidence": 0.85,
+            "textStart": 0,
+            "textEnd": 3
+          },
+          {
+            "text": "l'é",
+            "start": 2.5,
+            "end": 3.5,
+            "noteIndices": [5, 6],
+            "melisma": true,
+            "confidence": 0.8,
+            "textStart": 4,
+            "textEnd": 7
+          }
+        ]
+      }
+    ]
+  }
+}
+```
+
+Le second exemple montre un **mélisme** : « l’é » est tenue sur deux notes consécutives
+(`[5, 6]`), avec `melisma: true`. Les notes 3 et 4 ne sont pas référencées (silence ou note sans
+syllabe) ; une note sans syllabe est autorisée et n’est jamais inventée.
+
 ### Erreurs fréquentes de `chart.json`
 
-| Situation                                 | Chemin affiché             | Extrait du message français                                                       |
-| ----------------------------------------- | -------------------------- | --------------------------------------------------------------------------------- |
-| JSON mal formé                            | —                          | `Le fichier de partition « … » n'est pas un JSON valide.`                         |
-| `schemaVersion` absent                    | `schemaVersion`            | `version de schéma absente (attendu : 1).`                                        |
-| `schemaVersion` différent                 | `schemaVersion`            | `version de schéma non prise en charge (reçu : 2 ; attendu : 1).`                 |
-| Clé inconnue (ex. `tempo`)                | `chart`                    | `clé inconnue : « tempo ».`                                                       |
-| `notes` absent                            | `notes`                    | `doit être un tableau de notes.`                                                  |
-| Note avec `end <= start`                  | `notes[0].end`             | `la fin doit être strictement postérieure au début.`                              |
-| Note au-delà de la durée                  | `notes[0].end`             | `la note se termine après la durée de la chanson (12.5 s).`                       |
-| Notes non triées                          | `notes[1].start`           | `les notes cibles doivent être triées par temps de début croissant.`              |
-| `midi` hors bornes ou décimal             | `notes[0].midi`            | `doit être compris entre 0 et 127.` / `doit être un entier MIDI.`                 |
-| Paroles non triées                        | `lyrics[1].start`          | `les lignes de paroles doivent être triées par temps de début croissant.`         |
-| Mot avant sa ligne                        | `lyrics[0].words[0].start` | `le mot commence avant le début de sa ligne.`                                     |
-| Mots non triés                            | `lyrics[0].words[1].start` | `les mots doivent être triés par heure de début croissante.`                      |
-| `hz` nul ou négatif                       | `pitchCurve[0].hz`         | `doit être strictement positif.`                                                  |
-| Courbe F0 non triée                       | `pitchCurve[1].t`          | `les points F0 doivent être triés par temps croissant.`                           |
-| `confidence` de note hors `[0, 1]`        | `notes[0].confidence`      | `doit être compris entre 0 et 1.`                                                 |
-| `confidence` hors `[0, 1]`                | `pitchCurve[0].confidence` | `doit être compris entre 0 et 1.`                                                 |
-| Durée du chart > audio (+ 0,05 s tolérés) | —                          | `La partition annonce une durée de … s alors que l'audio décodé ne dure que … s.` |
+| Situation                                 | Chemin affiché                                   | Extrait du message français                                                       |
+| ----------------------------------------- | ------------------------------------------------ | --------------------------------------------------------------------------------- |
+| JSON mal formé                            | —                                                | `Le fichier de partition « … » n'est pas un JSON valide.`                         |
+| `schemaVersion` absent                    | `schemaVersion`                                  | `version de schéma absente (attendu : 1).`                                        |
+| `schemaVersion` différent                 | `schemaVersion`                                  | `version de schéma non prise en charge (reçu : 2 ; attendu : 1).`                 |
+| Clé inconnue (ex. `tempo`)                | `chart`                                          | `clé inconnue : « tempo ».`                                                       |
+| `notes` absent                            | `notes`                                          | `doit être un tableau de notes.`                                                  |
+| Note avec `end <= start`                  | `notes[0].end`                                   | `la fin doit être strictement postérieure au début.`                              |
+| Note au-delà de la durée                  | `notes[0].end`                                   | `la note se termine après la durée de la chanson (12.5 s).`                       |
+| Notes non triées                          | `notes[1].start`                                 | `les notes cibles doivent être triées par temps de début croissant.`              |
+| `midi` hors bornes ou décimal             | `notes[0].midi`                                  | `doit être compris entre 0 et 127.` / `doit être un entier MIDI.`                 |
+| Paroles non triées                        | `lyrics[1].start`                                | `les lignes de paroles doivent être triées par temps de début croissant.`         |
+| Mot avant sa ligne                        | `lyrics[0].words[0].start`                       | `le mot commence avant le début de sa ligne.`                                     |
+| Mots non triés                            | `lyrics[0].words[1].start`                       | `les mots doivent être triés par heure de début croissante.`                      |
+| `hz` nul ou négatif                       | `pitchCurve[0].hz`                               | `doit être strictement positif.`                                                  |
+| Courbe F0 non triée                       | `pitchCurve[1].t`                                | `les points F0 doivent être triés par temps croissant.`                           |
+| `confidence` de note hors `[0, 1]`        | `notes[0].confidence`                            | `doit être compris entre 0 et 1.`                                                 |
+| `confidence` hors `[0, 1]`                | `pitchCurve[0].confidence`                       | `doit être compris entre 0 et 1.`                                                 |
+| Alignement avec `version` différente      | `alignment.version`                              | `version d'alignement non prise en charge (reçu : 2 ; attendu : 1).`              |
+| Note inexistante dans `noteIndices`       | `alignment.lines[0].syllables[0].noteIndices[0]` | `la note référencée n'existe pas (index 99 sur 7 notes).`                         |
+| Mélisme non consécutif                    | `alignment.lines[0].syllables[0].noteIndices[1]` | `un mélisme doit référencer des notes consécutives.`                              |
+| Mélisme incohérent                        | `alignment.lines[0].syllables[0].melisma`        | `indicateur de mélisme incohérent avec le nombre de notes référencées.`           |
+| Chevauchement incompatible de syllabes    | `alignment.lines[0].syllables[1].start`          | `chevauchement de syllabes incompatible avec la syllabe précédente.`              |
+| Bornes de texte incohérentes              | `alignment.lines[0].syllables[0].text`           | `le texte de la syllabe ne correspond pas à ses bornes textStart/textEnd.`        |
+| `confidence` de syllabe manquante         | `alignment.lines[0].syllables[0].confidence`     | `doit être compris entre 0 et 1.`                                                 |
+| Durée du chart > audio (+ 0,05 s tolérés) | —                                                | `La partition annonce une durée de … s alors que l'audio décodé ne dure que … s.` |
 
 ## Fichier LRC (paroles optionnelles à l’import)
 
@@ -308,7 +478,7 @@ lignes devenues vides sont retirées. Les règles détaillées et les exemples s
 - À l’import, `parseChartFile`, `parseLrcFile`, `parseSrtFile` et `parseLyricsFile` ajoutent les
   contrôles de taille, de type, de durée par rapport à l’audio décodé (tolérance de 0,05 s) et des
   messages prêts à afficher.
-- Les deux exemples JSON complets, les exemples LRC et l’exemple SRT de ce document sont extraits et validés par
+- Les trois exemples JSON complets (minimal, enrichi et aligné), les exemples LRC et l’exemple SRT de ce document sont extraits et validés par
   [`src/song/chartFormatDocs.test.ts`](../src/song/chartFormatDocs.test.ts), afin que la
   documentation reste exécutable.
 - Un exemple minimal téléchargeable est fourni dans

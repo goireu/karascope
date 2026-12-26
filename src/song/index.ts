@@ -1,5 +1,8 @@
 export { CHART_SCHEMA_VERSION } from './types';
 export type {
+  Alignment,
+  AlignmentLine,
+  AlignmentSyllable,
   Chart,
   LyricsLine,
   LyricWord,

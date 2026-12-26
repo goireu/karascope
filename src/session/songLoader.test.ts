@@ -286,3 +286,83 @@ describe('filtrage des paroles au chargement de la session', () => {
     expect(loaded.lyrics).toEqual([{ start: 1, end: 2, text: 'Paroles de secours' }]);
   });
 });
+
+describe('chargement d’un alignement syllabique (#73)', () => {
+  it('expose l’alignement présent dans la partition et reste compatible sans alignement', async () => {
+    const storedAudio = new Blob(['audio-aligné'], { type: 'audio/wav' });
+    const chart: Chart = {
+      schemaVersion: 1,
+      id: 'chanson-alignee',
+      title: 'Chanson alignée',
+      duration: 4,
+      lyrics: [{ start: 0, end: 2, text: 'La la' }],
+      notes: [
+        { start: 0, end: 1, midi: 60 },
+        { start: 1, end: 2, midi: 62 },
+      ],
+      alignment: {
+        version: 1,
+        engine: 'deterministic-dp-v1',
+        backend: 'deterministic',
+        lines: [
+          {
+            lyricIndex: 0,
+            text: 'La la',
+            start: 0,
+            end: 2,
+            syllables: [
+              {
+                text: 'La',
+                start: 0,
+                end: 1,
+                noteIndices: [0],
+                melisma: false,
+                confidence: 0.9,
+                textStart: 0,
+                textEnd: 2,
+              },
+              {
+                text: 'la',
+                start: 1,
+                end: 2,
+                noteIndices: [1],
+                melisma: false,
+                confidence: 0.9,
+                textStart: 3,
+                textEnd: 5,
+              },
+            ],
+          },
+        ],
+      },
+    };
+    const storageFactory = async () => ({
+      getSong: async (id: string) => ({
+        id,
+        chart,
+        audio: storedAudio,
+        lrcText: '[00:00.00]La la\n',
+        audioFileName: 'aligne.wav',
+        audioMimeType: 'audio/wav',
+        audioSize: storedAudio.size,
+        title: chart.title,
+        duration: chart.duration,
+        createdAt: '',
+        updatedAt: '',
+      }),
+      close: vi.fn(),
+    });
+    const loaded = await loadSessionSong({ songId: 'chanson-alignee', storageFactory });
+    expect(loaded.alignment?.lines[0]?.syllables.map((syllable) => syllable.text)).toEqual([
+      'La',
+      'la',
+    ]);
+
+    const withoutAlignment = await loadSessionSong({
+      songId: DEMO_SONG_ID,
+      storageFactory: failingStorage(),
+      fetchImpl: fakeFetch(),
+    });
+    expect(withoutAlignment.alignment).toBeUndefined();
+  });
+});

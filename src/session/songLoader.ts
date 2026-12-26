@@ -1,6 +1,6 @@
 import { DEMO_SONG_ID, createDemoSongDraft, fetchDemoSongDraft, parseLrc } from '../song';
 import { filterLyricsLines } from '../song/lyricsFilter';
-import type { Chart, LyricsLine } from '../song/types';
+import type { Alignment, Chart, LyricsLine } from '../song/types';
 import { assertValidChart } from '../song/validation';
 import { openSongStorage } from '../storage';
 import type { SongStorage } from '../storage/songStorage';
@@ -17,6 +17,8 @@ export interface LoadedSessionSong {
   lrcText?: string;
   /** Paroles à afficher : LRC analysé si présent, sinon `chart.lyrics`. */
   lyrics: LyricsLine[];
+  /** Alignement syllabique optionnel présent dans la partition, sinon undefined. */
+  alignment?: Alignment;
   source: SessionSongSource;
 }
 
@@ -85,6 +87,7 @@ function buildLoadedSong(
     audio,
     lrcText,
     lyrics,
+    ...(validated.alignment ? { alignment: validated.alignment } : {}),
     source,
   };
 }

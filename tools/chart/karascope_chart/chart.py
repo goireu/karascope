@@ -14,6 +14,8 @@ MAX_ID = 120
 MAX_TITLE = 200
 MAX_ARTIST = 200
 MAX_CREDITS = 2000
+SYLLABLE_OVERLAP_TOLERANCE_SECONDS = 0.02
+NOTE_OVERLAP_TOLERANCE_SECONDS = 0.02
 
 
 def slugify(value: str) -> str:
@@ -103,6 +105,253 @@ def _validate_lyrics(lyrics: Any, duration: float, errors: list[str]) -> None:
                     _validate_text(word.get("text"), f"{word_path}.text", 200, errors)
 
 
+def _validate_alignment(
+    alignment: Any,
+    *,
+    duration: float,
+    notes: Any,
+    lyrics: Any,
+    errors: list[str],
+) -> None:
+    if not isinstance(alignment, dict):
+        errors.append("alignment : doit être un objet d'alignement.")
+        return
+    unknown = sorted(set(alignment) - {"version", "engine", "backend", "fallback", "fallbackReason", "lines"})
+    if unknown:
+        errors.append(f"alignment : clé inconnue : « {', '.join(unknown)} ».")
+    version = alignment.get("version")
+    if not _is_int(version) or version != 1:
+        errors.append(
+            f"alignment.version : version d'alignement non prise en charge (reçu : {version!r} ; attendu : 1)."
+        )
+    _validate_text(alignment.get("engine"), "alignment.engine", 100, errors)
+    if "backend" in alignment:
+        _validate_text(alignment.get("backend"), "alignment.backend", 100, errors)
+    if "fallback" in alignment and not isinstance(alignment.get("fallback"), bool):
+        errors.append("alignment.fallback : doit être un booléen.")
+    if "fallbackReason" in alignment:
+        _validate_text(alignment.get("fallbackReason"), "alignment.fallbackReason", 500, errors)
+    lines = alignment.get("lines")
+    if not isinstance(lines, list):
+        errors.append("alignment.lines : doit être un tableau de lignes alignées.")
+        return
+    notes_list = notes if isinstance(notes, list) else []
+    lyrics_list = lyrics if isinstance(lyrics, list) else []
+    previous_lyric_index: int | None = None
+    note_owners: dict[int, list[tuple[int, int, int]]] = {}
+    for line_index, line in enumerate(lines):
+        base = f"alignment.lines[{line_index}]"
+        if not isinstance(line, dict):
+            errors.append(f"{base} : objet ligne alignée invalide.")
+            continue
+        unknown_line = sorted(set(line) - {"lyricIndex", "text", "start", "end", "syllables"})
+        if unknown_line:
+            errors.append(f"{base} : clé inconnue : « {', '.join(unknown_line)} ».")
+        lyric_index = line.get("lyricIndex")
+        lyric_line: dict[str, Any] | None = None
+        if not _is_int(lyric_index) or lyric_index < 0:
+            errors.append(f"{base}.lyricIndex : doit être un entier supérieur ou égal à 0.")
+        elif lyric_index >= len(lyrics_list):
+            errors.append(
+                f"{base}.lyricIndex : la ligne de paroles référencée n'existe pas (index {lyric_index} sur {len(lyrics_list)})."
+            )
+        else:
+            if previous_lyric_index is not None and lyric_index <= previous_lyric_index:
+                errors.append(
+                    f"{base}.lyricIndex : les lignes alignées doivent référencer des lignes de paroles croissantes et uniques."
+                )
+            previous_lyric_index = lyric_index
+            candidate = lyrics_list[lyric_index]
+            if isinstance(candidate, dict):
+                lyric_line = candidate
+        _validate_text(line.get("text"), f"{base}.text", 500, errors)
+        if lyric_line is not None and isinstance(line.get("text"), str):
+            if line["text"].strip() != str(lyric_line.get("text", "")).strip():
+                errors.append(f"{base}.text : ne correspond pas au texte de la ligne de paroles référencée.")
+        line_start = line.get("start")
+        line_start_value: float | None = None
+        if not _is_finite_number(line_start) or float(line_start) < 0:
+            errors.append(f"{base}.start : doit être supérieur ou égal à 0 seconde.")
+        else:
+            line_start_value = float(line_start)
+            if line_start_value > duration:
+                errors.append(f"{base}.start : la ligne alignée commence après la fin de la chanson.")
+        line_end = line.get("end")
+        line_end_value: float | None = None
+        if line_end is not None:
+            if not _is_finite_number(line_end) or (
+                line_start_value is not None and float(line_end) <= line_start_value
+            ):
+                errors.append(f"{base}.end : la fin doit être strictement postérieure au début.")
+            else:
+                line_end_value = float(line_end)
+                if line_end_value > duration:
+                    errors.append(f"{base}.end : la ligne alignée se termine après la fin de la chanson.")
+        syllables = line.get("syllables")
+        if not isinstance(syllables, list):
+            errors.append(f"{base}.syllables : doit être un tableau de syllabes alignées.")
+            continue
+        previous_syllable: dict[str, Any] | None = None
+        for syllable_index, syllable in enumerate(syllables):
+            syllable_path = f"{base}.syllables[{syllable_index}]"
+            if not isinstance(syllable, dict):
+                errors.append(f"{syllable_path} : objet syllabe alignée invalide.")
+                continue
+            allowed_syllable = {
+                "text",
+                "start",
+                "end",
+                "noteIndices",
+                "melisma",
+                "confidence",
+                "textStart",
+                "textEnd",
+            }
+            unknown_syllable = sorted(set(syllable) - allowed_syllable)
+            if unknown_syllable:
+                errors.append(
+                    f"{syllable_path} : clé inconnue : « {', '.join(unknown_syllable)} »."
+                )
+            _validate_text(syllable.get("text"), f"{syllable_path}.text", 200, errors)
+            has_text_start = "textStart" in syllable
+            has_text_end = "textEnd" in syllable
+            if has_text_start != has_text_end:
+                errors.append(
+                    f"{syllable_path} : textStart et textEnd doivent être fournis ensemble."
+                )
+            elif has_text_start and has_text_end:
+                text_start = syllable.get("textStart")
+                text_end = syllable.get("textEnd")
+                if (
+                    not _is_int(text_start)
+                    or not _is_int(text_end)
+                    or text_start < 0
+                    or text_end <= text_start
+                ):
+                    errors.append(
+                        f"{syllable_path} : les bornes textStart/textEnd doivent être des entiers valides (textStart < textEnd)."
+                    )
+                elif isinstance(line.get("text"), str):
+                    if text_end > len(line["text"]):
+                        errors.append(
+                            f"{syllable_path}.textEnd : les bornes de texte dépassent la longueur de la ligne."
+                        )
+                    elif isinstance(syllable.get("text"), str) and line["text"][text_start:text_end] != syllable["text"]:
+                        errors.append(
+                            f"{syllable_path}.text : le texte de la syllabe ne correspond pas à ses bornes textStart/textEnd."
+                        )
+            syllable_start = syllable.get("start")
+            syllable_start_value: float | None = None
+            if not _is_finite_number(syllable_start) or float(syllable_start) < 0:
+                errors.append(f"{syllable_path}.start : doit être supérieur ou égal à 0 seconde.")
+            else:
+                syllable_start_value = float(syllable_start)
+                if syllable_start_value > duration:
+                    errors.append(f"{syllable_path}.start : la syllabe commence après la fin de la chanson.")
+                if line_start_value is not None and syllable_start_value < line_start_value - 1e-6:
+                    errors.append(f"{syllable_path}.start : la syllabe commence avant le début de sa ligne alignée.")
+                if previous_syllable is not None:
+                    prev_start = previous_syllable.get("start")
+                    if _is_finite_number(prev_start) and syllable_start_value < float(prev_start) - 1e-9:
+                        errors.append(
+                            f"{syllable_path}.start : les syllabes doivent être triées par temps de début croissant."
+                        )
+                    prev_end = previous_syllable.get("end")
+                    if _is_finite_number(prev_end) and syllable_start_value < float(prev_end) - SYLLABLE_OVERLAP_TOLERANCE_SECONDS - 1e-9:
+                        errors.append(
+                            f"{syllable_path}.start : chevauchement de syllabes incompatible avec la syllabe précédente."
+                        )
+            syllable_end = syllable.get("end")
+            syllable_end_value: float | None = None
+            if not _is_finite_number(syllable_end) or (
+                syllable_start_value is not None and float(syllable_end) <= syllable_start_value
+            ):
+                errors.append(f"{syllable_path}.end : la fin doit être strictement postérieure au début.")
+            else:
+                syllable_end_value = float(syllable_end)
+                if syllable_end_value > duration:
+                    errors.append(f"{syllable_path}.end : la syllabe se termine après la fin de la chanson.")
+                if line_end_value is not None and syllable_end_value > line_end_value + 1e-6:
+                    errors.append(f"{syllable_path}.end : la syllabe se termine après la fin de sa ligne alignée.")
+            if "melisma" not in syllable or not isinstance(syllable.get("melisma"), bool):
+                errors.append(f"{syllable_path}.melisma : doit être un booléen.")
+            confidence = syllable.get("confidence")
+            if not _is_finite_number(confidence) or not (0.0 <= float(confidence) <= 1.0):
+                errors.append(f"{syllable_path}.confidence : doit être compris entre 0 et 1.")
+            note_indices = syllable.get("noteIndices")
+            valid_note_indices: list[int] = []
+            if not isinstance(note_indices, list):
+                errors.append(f"{syllable_path}.noteIndices : doit être un tableau d'index de notes.")
+            else:
+                previous_note_index: int | None = None
+                for note_position, note_index in enumerate(note_indices):
+                    note_path = f"{syllable_path}.noteIndices[{note_position}]"
+                    if not _is_int(note_index) or note_index < 0:
+                        errors.append(f"{note_path} : doit être un entier supérieur ou égal à 0.")
+                        continue
+                    if note_index >= len(notes_list):
+                        errors.append(
+                            f"{note_path} : la note référencée n'existe pas (index {note_index} sur {len(notes_list)} notes)."
+                        )
+                        continue
+                    if previous_note_index is not None:
+                        if note_index == previous_note_index:
+                            errors.append(
+                                f"{note_path} : les index de notes doivent être uniques et strictement croissants."
+                            )
+                            continue
+                        if note_index < previous_note_index:
+                            errors.append(
+                                f"{note_path} : les index de notes doivent être strictement croissants."
+                            )
+                            continue
+                        if note_index != previous_note_index + 1:
+                            errors.append(
+                                f"{note_path} : un mélisme doit référencer des notes consécutives."
+                            )
+                    previous_note_index = note_index
+                    valid_note_indices.append(note_index)
+                    note = notes_list[note_index]
+                    if (
+                        isinstance(note, dict)
+                        and syllable_start_value is not None
+                        and syllable_end_value is not None
+                        and _is_finite_number(note.get("start"))
+                        and _is_finite_number(note.get("end"))
+                    ):
+                        note_start = float(note["start"])
+                        note_end = float(note["end"])
+                        if (
+                            syllable_end_value <= note_start - NOTE_OVERLAP_TOLERANCE_SECONDS
+                            or syllable_start_value >= note_end + NOTE_OVERLAP_TOLERANCE_SECONDS
+                        ):
+                            errors.append(
+                                f"{syllable_path} : la syllabe ne recouvre pas la note référencée ({note_index})."
+                            )
+                    note_owners.setdefault(note_index, []).append(
+                        (line_index, syllable_index, len(note_indices))
+                    )
+            if isinstance(syllable.get("melisma"), bool):
+                expected_melisma = isinstance(note_indices, list) and len(note_indices) > 1
+                if syllable["melisma"] != expected_melisma:
+                    errors.append(
+                        f"{syllable_path}.melisma : indicateur de mélisme incohérent avec le nombre de notes référencées."
+                    )
+            previous_syllable = syllable
+    for note_index, owners in note_owners.items():
+        if len(owners) <= 1:
+            continue
+        allowed_share = all(owner[2] == 1 for owner in owners) and all(
+            owners[i][0] == owners[0][0] and owners[i][1] == owners[i - 1][1] + 1
+            for i in range(1, len(owners))
+        )
+        if not allowed_share:
+            last_line, last_syllable, _ = owners[-1]
+            errors.append(
+                f"alignment.lines[{last_line}].syllables[{last_syllable}].noteIndices : la note {note_index} est déjà référencée par une autre syllabe (chevauchement de notes incompatible)."
+            )
+
+
 def validate_chart_dict(chart: Any) -> list[str]:
     """Miroir Python du validateur applicatif (src/song/validation.ts) pour le schéma 1."""
 
@@ -119,6 +368,7 @@ def validate_chart_dict(chart: Any) -> list[str]:
         "lyrics",
         "notes",
         "pitchCurve",
+        "alignment",
     }
     unknown = sorted(set(chart) - allowed_keys)
     if unknown:
@@ -179,6 +429,15 @@ def validate_chart_dict(chart: Any) -> list[str]:
     if "lyrics" in chart:
         _validate_lyrics(chart.get("lyrics"), duration_value, errors)
 
+    if "alignment" in chart:
+        _validate_alignment(
+            chart.get("alignment"),
+            duration=duration_value,
+            notes=notes,
+            lyrics=chart.get("lyrics"),
+            errors=errors,
+        )
+
     if "pitchCurve" in chart:
         curve = chart.get("pitchCurve")
         if not isinstance(curve, list):
@@ -230,6 +489,7 @@ def build_chart(
     song_id: str | None = None,
     lyrics: list[dict[str, Any]] | None = None,
     pitch_curve: list[dict[str, Any]] | None = None,
+    alignment: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     chart: dict[str, Any] = {
         "schemaVersion": 1,
@@ -259,6 +519,8 @@ def build_chart(
         chart["lyrics"] = lyrics
     if pitch_curve:
         chart["pitchCurve"] = pitch_curve
+    if alignment:
+        chart["alignment"] = alignment
     # Nettoyer les clés optionnelles vides.
     if "title" in chart and len(chart["title"]) > MAX_TITLE:
         chart["title"] = chart["title"][:MAX_TITLE].rstrip()

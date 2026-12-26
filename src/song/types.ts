@@ -20,6 +20,56 @@ export interface LyricsLine {
   words?: LyricWord[];
 }
 
+/** Une syllabe alignée sur une ou plusieurs notes consécutives de la partition. */
+export interface AlignmentSyllable {
+  /** Texte exact de la syllabe (accents, apostrophes et ponctuation attachée). */
+  text: string;
+  /** Début de la syllabe en secondes flottantes. */
+  start: number;
+  /** Fin de la syllabe, strictement postérieure au début, en secondes. */
+  end: number;
+  /** Index des notes cibles couvertes, uniques et consécutifs (vide si aucune note fiable). */
+  noteIndices: number[];
+  /** Vrai si la syllabe est tenue sur plusieurs notes (mélisme). */
+  melisma: boolean;
+  /** Confiance de l’alignement entre 0 et 1. */
+  confidence: number;
+  /** Offset de début dans le texte de la ligne alignée (optionnel, fourni avec `textEnd`). */
+  textStart?: number;
+  /** Offset de fin exclusif dans le texte de la ligne alignée (optionnel, fourni avec `textStart`). */
+  textEnd?: number;
+}
+
+/** Ligne de paroles alignée : fenêtre temporelle et syllabes ordonnées. */
+export interface AlignmentLine {
+  /** Index de la ligne référencée dans `chart.lyrics`. */
+  lyricIndex: number;
+  /** Texte de la ligne alignée, identique à `chart.lyrics[lyricIndex].text`. */
+  text: string;
+  /** Début de la fenêtre alignée, en secondes. */
+  start: number;
+  /** Fin optionnelle de la fenêtre alignée, en secondes. */
+  end?: number;
+  /** Syllabes ordonnées par début croissant, sans chevauchement incompatible. */
+  syllables: AlignmentSyllable[];
+}
+
+/** Alignement syllabique optionnel stocké avec la partition (rétrocompatible schéma 1). */
+export interface Alignment {
+  /** Version du sous-schéma d’alignement (actuellement 1). */
+  version: 1;
+  /** Moteur d’alignement utilisé (par exemple `deterministic-dp-v1`). */
+  engine: string;
+  /** Backend demandé ou réellement utilisé (par exemple `deterministic` ou `local-ai`). */
+  backend?: string;
+  /** Vrai lorsque le moteur déterministe a remplacé un backend IA indisponible. */
+  fallback?: boolean;
+  /** Raison lisible du repli, absente si aucun repli. */
+  fallbackReason?: string;
+  /** Lignes alignées, référençant les lignes de `lyrics` par index croissant. */
+  lines: AlignmentLine[];
+}
+
 /** Une note de la mélodie cible. */
 export interface TargetNote {
   /** Début de la note, en secondes flottantes. */
@@ -58,6 +108,8 @@ export interface Chart {
   lyrics?: LyricsLine[];
   notes: TargetNote[];
   pitchCurve?: PitchPoint[];
+  /** Alignement syllabique optionnel des paroles sur les notes. */
+  alignment?: Alignment;
 }
 
 /** Chanson prête à être enregistrée : partition + audio + paroles éventuelles. */

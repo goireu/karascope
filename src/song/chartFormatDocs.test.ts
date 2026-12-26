@@ -20,9 +20,9 @@ function extractFences(language: string): string[] {
 }
 
 describe('documentation des formats chart.json et LRC (#49)', () => {
-  it('fournit exactement deux exemples JSON complets et valides', () => {
+  it('fournit exactement trois exemples JSON complets et valides', () => {
     const blocks = extractFences('json');
-    expect(blocks).toHaveLength(2);
+    expect(blocks).toHaveLength(3);
     for (const block of blocks) {
       const parsed: unknown = JSON.parse(block);
       const result = validateChart(parsed);
@@ -32,6 +32,12 @@ describe('documentation des formats chart.json et LRC (#49)', () => {
     if (enriched.ok) {
       expect(enriched.value.lyrics?.[0]?.words?.length).toBeGreaterThan(0);
       expect(enriched.value.pitchCurve?.length).toBeGreaterThan(0);
+    }
+    const aligned = validateChart(JSON.parse(blocks[2] ?? '{}'));
+    if (aligned.ok) {
+      expect(aligned.value.alignment?.version).toBe(1);
+      expect(aligned.value.alignment?.lines[1]?.syllables[1]?.melisma).toBe(true);
+      expect(aligned.value.alignment?.lines[1]?.syllables[1]?.noteIndices).toEqual([5, 6]);
     }
   });
 
@@ -66,5 +72,9 @@ describe('documentation des formats chart.json et LRC (#49)', () => {
     expect(DOC).toContain('clé inconnue');
     expect(DOC).toContain('confidence');
     expect(DOC).toContain('Ligne N');
+    expect(DOC).toContain('alignment.version');
+    expect(DOC).toContain('noteIndices');
+    expect(DOC).toContain('mélisme');
+    expect(DOC).toContain('schemaVersion` reste `1');
   });
 });

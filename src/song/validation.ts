@@ -130,6 +130,123 @@ const LyricsLineSchema = z
     }
   });
 
+const nonNegativeInteger = () =>
+  z
+    .number({ error: 'doit être un nombre.' })
+    .int({ error: 'doit être un entier.' })
+    .min(0, { error: 'doit être supérieur ou égal à 0.' });
+
+const AlignmentSyllableSchema = z
+  .strictObject(
+    {
+      text: nonEmptyText(200),
+      start: nonNegativeSeconds(),
+      end: nonNegativeSeconds(),
+      noteIndices: z.array(
+        z
+          .number({ error: 'doit être un nombre.' })
+          .int({ error: 'doit être un entier.' })
+          .min(0, { error: 'doit être supérieur ou égal à 0.' }),
+        { error: "doit être un tableau d'index de notes." },
+      ),
+      melisma: z.boolean({ error: 'doit être un booléen.' }),
+      confidence: z
+        .number({ error: 'doit être un nombre.' })
+        .min(0, { error: 'doit être compris entre 0 et 1.' })
+        .max(1, { error: 'doit être compris entre 0 et 1.' }),
+      textStart: nonNegativeInteger().optional(),
+      textEnd: nonNegativeInteger().optional(),
+    },
+    { error: 'objet syllabe alignée invalide.' },
+  )
+  .superRefine((syllable, ctx) => {
+    if (syllable.end <= syllable.start) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['end'],
+        message: 'la fin doit être strictement postérieure au début.',
+      });
+    }
+    const expectedMelisma = syllable.noteIndices.length > 1;
+    if (syllable.melisma !== expectedMelisma) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['melisma'],
+        message: 'indicateur de mélisme incohérent avec le nombre de notes référencées.',
+      });
+    }
+    syllable.noteIndices.forEach((noteIndex, index) => {
+      if (index === 0) return;
+      const previous = syllable.noteIndices[index - 1];
+      if (previous === undefined) return;
+      if (noteIndex === previous) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['noteIndices', index],
+          message: 'les index de notes doivent être uniques et strictement croissants.',
+        });
+      } else if (noteIndex < previous) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['noteIndices', index],
+          message: 'les index de notes doivent être strictement croissants.',
+        });
+      } else if (noteIndex !== previous + 1) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['noteIndices', index],
+          message: 'un mélisme doit référencer des notes consécutives.',
+        });
+      }
+    });
+    if ((syllable.textStart === undefined) !== (syllable.textEnd === undefined)) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['textStart'],
+        message: 'textStart et textEnd doivent être fournis ensemble.',
+      });
+    }
+  });
+
+const AlignmentLineSchema = z
+  .strictObject(
+    {
+      lyricIndex: nonNegativeInteger(),
+      text: nonEmptyText(500),
+      start: nonNegativeSeconds(),
+      end: nonNegativeSeconds().optional(),
+      syllables: z.array(AlignmentSyllableSchema, {
+        error: 'doit être un tableau de syllabes alignées.',
+      }),
+    },
+    { error: 'objet ligne alignée invalide.' },
+  )
+  .superRefine((line, ctx) => {
+    if (line.end !== undefined && line.end <= line.start) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['end'],
+        message: 'la fin doit être strictement postérieure au début.',
+      });
+    }
+  });
+
+const AlignmentSchema = z.strictObject(
+  {
+    version: z.literal(1, {
+      error: "version d'alignement non prise en charge (attendu : 1).",
+    }),
+    engine: nonEmptyText(100),
+    backend: nonEmptyText(100).optional(),
+    fallback: z.boolean({ error: 'doit être un booléen.' }).optional(),
+    fallbackReason: nonEmptyText(500).optional(),
+    lines: z.array(AlignmentLineSchema, {
+      error: 'doit être un tableau de lignes alignées.',
+    }),
+  },
+  { error: "objet d'alignement invalide." },
+);
+
 const TargetNoteSchema = z
   .strictObject(
     {
@@ -192,6 +309,7 @@ const ChartObjectSchema = z.strictObject(
     pitchCurve: z
       .array(PitchPointSchema, { error: 'doit être un tableau de points F0.' })
       .optional(),
+    alignment: AlignmentSchema.optional(),
   },
   {
     error: (issue) =>
@@ -277,6 +395,180 @@ const ChartSchema = ChartObjectSchema.superRefine((chart, ctx) => {
       }
     }
   });
+
+  const alignment = chart.alignment;
+  if (alignment) {
+    const lyricsList = chart.lyrics ?? [];
+    const notesList = chart.notes;
+    let previousLyricIndex: number | null = null;
+    const noteOwners = new Map<
+      number,
+      Array<{ lineIndex: number; syllableIndex: number; count: number }>
+    >();
+    alignment.lines.forEach((line, lineIndex) => {
+      const basePath = ['alignment', 'lines', lineIndex] as const;
+      const lyricLine = lyricsList[line.lyricIndex];
+      if (line.lyricIndex >= lyricsList.length) {
+        ctx.addIssue({
+          code: 'custom',
+          path: [...basePath, 'lyricIndex'],
+          message: `la ligne de paroles référencée n'existe pas (index ${line.lyricIndex} sur ${lyricsList.length}).`,
+        });
+      } else if (previousLyricIndex !== null && line.lyricIndex <= previousLyricIndex) {
+        ctx.addIssue({
+          code: 'custom',
+          path: [...basePath, 'lyricIndex'],
+          message:
+            'les lignes alignées doivent référencer des lignes de paroles croissantes et uniques.',
+        });
+      }
+      previousLyricIndex = line.lyricIndex;
+      if (lyricLine && line.text.trim() !== lyricLine.text.trim()) {
+        ctx.addIssue({
+          code: 'custom',
+          path: [...basePath, 'text'],
+          message: 'ne correspond pas au texte de la ligne de paroles référencée.',
+        });
+      }
+      if (line.start > chart.duration) {
+        ctx.addIssue({
+          code: 'custom',
+          path: [...basePath, 'start'],
+          message: 'la ligne alignée commence après la fin de la chanson.',
+        });
+      }
+      if (line.end !== undefined && line.end > chart.duration) {
+        ctx.addIssue({
+          code: 'custom',
+          path: [...basePath, 'end'],
+          message: 'la ligne alignée se termine après la fin de la chanson.',
+        });
+      }
+      let previousSyllable: (typeof line.syllables)[number] | undefined;
+      line.syllables.forEach((syllable, syllableIndex) => {
+        const syllablePath = [...basePath, 'syllables', syllableIndex] as const;
+        if (syllable.start > chart.duration) {
+          ctx.addIssue({
+            code: 'custom',
+            path: [...syllablePath, 'start'],
+            message: 'la syllabe commence après la fin de la chanson.',
+          });
+        }
+        if (syllable.end > chart.duration) {
+          ctx.addIssue({
+            code: 'custom',
+            path: [...syllablePath, 'end'],
+            message: 'la syllabe se termine après la fin de la chanson.',
+          });
+        }
+        if (syllable.start < line.start - 1e-6) {
+          ctx.addIssue({
+            code: 'custom',
+            path: [...syllablePath, 'start'],
+            message: 'la syllabe commence avant le début de sa ligne alignée.',
+          });
+        }
+        if (line.end !== undefined && syllable.end > line.end + 1e-6) {
+          ctx.addIssue({
+            code: 'custom',
+            path: [...syllablePath, 'end'],
+            message: 'la syllabe se termine après la fin de sa ligne alignée.',
+          });
+        }
+        if (previousSyllable) {
+          if (syllable.start < previousSyllable.start - 1e-9) {
+            ctx.addIssue({
+              code: 'custom',
+              path: [...syllablePath, 'start'],
+              message: 'les syllabes doivent être triées par temps de début croissant.',
+            });
+          }
+          if (syllable.start < previousSyllable.end - 0.02 - 1e-9) {
+            ctx.addIssue({
+              code: 'custom',
+              path: [...syllablePath, 'start'],
+              message: 'chevauchement de syllabes incompatible avec la syllabe précédente.',
+            });
+          }
+        }
+        if (
+          syllable.textStart !== undefined &&
+          syllable.textEnd !== undefined &&
+          line.text !== undefined
+        ) {
+          if (syllable.textStart >= syllable.textEnd) {
+            ctx.addIssue({
+              code: 'custom',
+              path: [...syllablePath, 'textStart'],
+              message: 'textStart doit être strictement inférieur à textEnd.',
+            });
+          } else if (syllable.textEnd > line.text.length) {
+            ctx.addIssue({
+              code: 'custom',
+              path: [...syllablePath, 'textEnd'],
+              message: 'les bornes de texte dépassent la longueur de la ligne.',
+            });
+          } else if (line.text.slice(syllable.textStart, syllable.textEnd) !== syllable.text) {
+            ctx.addIssue({
+              code: 'custom',
+              path: [...syllablePath, 'text'],
+              message: 'le texte de la syllabe ne correspond pas à ses bornes textStart/textEnd.',
+            });
+          }
+        }
+        syllable.noteIndices.forEach((noteIndex, notePosition) => {
+          const notePath = [...syllablePath, 'noteIndices', notePosition] as const;
+          const note = notesList[noteIndex];
+          if (note === undefined) {
+            ctx.addIssue({
+              code: 'custom',
+              path: [...notePath],
+              message: `la note référencée n'existe pas (index ${noteIndex} sur ${notesList.length} notes).`,
+            });
+            return;
+          }
+          if (syllable.end <= note.start - 0.02 || syllable.start >= note.end + 0.02) {
+            ctx.addIssue({
+              code: 'custom',
+              path: [...syllablePath],
+              message: `la syllabe ne recouvre pas la note référencée (${noteIndex}).`,
+            });
+          }
+          const owners = noteOwners.get(noteIndex) ?? [];
+          owners.push({ lineIndex, syllableIndex, count: syllable.noteIndices.length });
+          noteOwners.set(noteIndex, owners);
+        });
+        previousSyllable = syllable;
+      });
+    });
+    for (const [noteIndex, owners] of noteOwners) {
+      if (owners.length <= 1) continue;
+      const allowedShare =
+        owners.every((owner) => owner.count === 1) &&
+        owners.every(
+          (owner, index) =>
+            index === 0 ||
+            (owner.lineIndex === owners[0]?.lineIndex &&
+              owner.syllableIndex === (owners[index - 1]?.syllableIndex ?? -99) + 1),
+        );
+      if (!allowedShare) {
+        const last = owners[owners.length - 1];
+        if (!last) continue;
+        ctx.addIssue({
+          code: 'custom',
+          path: [
+            'alignment',
+            'lines',
+            last.lineIndex,
+            'syllables',
+            last.syllableIndex,
+            'noteIndices',
+          ],
+          message: `la note ${noteIndex} est déjà référencée par une autre syllabe (chevauchement de notes incompatible).`,
+        });
+      }
+    }
+  }
 });
 
 function describeValue(value: unknown): string {
