@@ -1,5 +1,3 @@
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { validChart } from '../song/__fixtures__/charts';
 import {
@@ -7,12 +5,10 @@ import {
   decodeAudioFile,
   ImportValidationError,
   maxLrcTimeSeconds,
-  parseChartFile,
   parseLrcFile,
   parseLyricsFile,
   parseSrtFile,
   validateAudioFileBasics,
-  validateChartDuration,
   validateLrcDuration,
   validateSrtDuration,
 } from './index';
@@ -83,31 +79,35 @@ describe('validation audio locale (#38)', () => {
   });
 });
 
-describe('validation chart et LRC (#38)', () => {
-  it('valide un chart JSON et refuse JSON cassé, chart invalide ou trop long', async () => {
-    const imported = await parseChartFile(
-      textFile(JSON.stringify(validChart), 'chart.json', 'application/json'),
+describe('validation buildFinalChart et LRC (#38, #79)', () => {
+  it('applique titre et artiste saisis et revalide la partition finale', () => {
+    const final = buildFinalChart(validChart, {
+      title: '  Nouveau titre  ',
+      artist: '  Artiste  ',
+    });
+    expect(final).toMatchObject({ title: 'Nouveau titre', artist: 'Artiste' });
+    expect(validChart.title).toBe('Chanson test');
+    const withoutArtist = buildFinalChart(validChart, { title: 'Sans artiste', artist: '   ' });
+    expect(withoutArtist.artist).toBeUndefined();
+    expect(() => buildFinalChart(validChart, { title: '   ', artist: 'X' })).toThrowError(
+      /titre de la chanson est obligatoire/,
     );
-    expect(imported.chart).toEqual(validChart);
-    expect(imported.fileName).toBe('chart.json');
-    expect(imported.size).toBeGreaterThan(0);
+    expect(() => buildFinalChart(validChart, { title: 'x'.repeat(201), artist: '' })).toThrowError(
+      /invalide/,
+    );
+  });
 
-    await expect(parseChartFile(textFile('{ cassé', 'chart.json'))).rejects.toMatchObject({
-      code: 'CHART_INVALID',
-      message: expect.stringContaining('pas un JSON valide'),
+  it('propage les échantillons PCM décodés pour la génération de partition', async () => {
+    const samples = new Float32Array([0, 0.5, -0.5, 1]);
+    const info = await decodeAudioFile(audioFile(), {
+      decode: async () => ({ duration: 4, samples, sampleRate: 16000 }),
     });
-    const invalid = { ...validChart, duration: -1 };
-    await expect(
-      parseChartFile(textFile(JSON.stringify(invalid), 'chart.json')),
-    ).rejects.toMatchObject({
-      code: 'CHART_INVALID',
-      message: expect.stringContaining('est invalide'),
+    expect(info.samples).toBe(samples);
+    expect(info.sampleRate).toBe(16000);
+    const withoutSamples = await decodeAudioFile(audioFile(), {
+      decode: async () => ({ duration: 4 }),
     });
-    expect(() => validateChartDuration(validChart, 10)).toThrowError(
-      /annonce une durée de 12.5 s.*10.00 s/,
-    );
-    expect(() => validateChartDuration(validChart, 12.5)).not.toThrow();
-    expect(() => validateChartDuration(validChart, 12.52)).not.toThrow();
+    expect(withoutSamples.samples).toBeUndefined();
   });
 
   it('valide un LRC dans la durée et refuse hors durée ou syntaxe invalide', async () => {
@@ -135,31 +135,6 @@ describe('validation chart et LRC (#38)', () => {
     expect(() => validateLrcDuration(parseLrc('[00:12.60]Trop\n'), 12.5)).toThrowError(
       ImportValidationError,
     );
-  });
-
-  it('applique titre et artiste saisis et revalide la partition finale', () => {
-    const final = buildFinalChart(validChart, {
-      title: '  Nouveau titre  ',
-      artist: '  Artiste  ',
-    });
-    expect(final).toMatchObject({ title: 'Nouveau titre', artist: 'Artiste' });
-    expect(validChart.title).toBe('Chanson test');
-    const withoutArtist = buildFinalChart(validChart, { title: 'Sans artiste', artist: '   ' });
-    expect(withoutArtist.artist).toBeUndefined();
-    expect(() => buildFinalChart(validChart, { title: '   ', artist: 'X' })).toThrowError(
-      /titre de la chanson est obligatoire/,
-    );
-    expect(() => buildFinalChart(validChart, { title: 'x'.repeat(201), artist: '' })).toThrowError(
-      /invalide/,
-    );
-  });
-
-  it('fournit un exemple de chart.json valide et téléchargeable dans public/', async () => {
-    const content = readFileSync(resolve(process.cwd(), 'public', 'exemple-chart.json'), 'utf8');
-    const parsed = JSON.parse(content) as unknown;
-    const result = await parseChartFile(textFile(content, 'exemple-chart.json'));
-    expect(result.chart.title).toBeTruthy();
-    expect(parsed).toHaveProperty('notes');
   });
 });
 

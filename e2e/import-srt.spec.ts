@@ -2,15 +2,30 @@ import { resolve } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
 
 const DEMO_AUDIO = resolve('public/demo/au-clair-de-la-lune.wav');
-const DEMO_CHART = resolve('public/demo/au-clair-de-la-lune.chart.json');
+const SILENCE_AUDIO = resolve('tools/chart/corpus/audio/controle-silence-bruit.wav');
+
+async function expectRemovedControlsAbsent(page: Page): Promise<void> {
+  await expect(page.locator('#import-chart')).toHaveCount(0);
+  await expect(page.getByTestId('import-midi-panel')).toHaveCount(0);
+  await expect(page.getByTestId('open-lrc-assistant')).toHaveCount(0);
+  await expect(page.getByTestId('lrc-sync-assistant')).toHaveCount(0);
+  await expect(page.getByTestId('example-chart-download')).toHaveCount(0);
+  await expect(page.getByText(/Import MIDI/i)).toHaveCount(0);
+  await expect(page.getByText(/tap-to-sync/i)).toHaveCount(0);
+}
 
 async function openFileStep(page: Page): Promise<void> {
   await page.goto('/import');
+  await expect(page.getByTestId('import-next-audio')).toBeDisabled();
+  await expect(page.getByTestId('audio-required')).toContainText(/obligatoire/);
+  await expectRemovedControlsAbsent(page);
   await page.setInputFiles('#import-audio', DEMO_AUDIO);
   await expect(page.getByTestId('import-audio-ok')).toBeVisible({ timeout: 30_000 });
   await page.getByTestId('import-next-audio').click();
-  await page.setInputFiles('#import-chart', DEMO_CHART);
-  await expect(page.getByTestId('import-chart-ok')).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByTestId('import-step-files')).toBeVisible();
+  await expect(page.getByTestId('lrc-required')).toContainText(/obligatoires/);
+  await expect(page.getByTestId('import-next-files')).toBeDisabled();
+  await expectRemovedControlsAbsent(page);
 }
 
 test.describe('Import SRT et filtrage des paroles — parcours Chromium', () => {
@@ -39,7 +54,10 @@ test.describe('Import SRT et filtrage des paroles — parcours Chromium', () => 
     await expect(page.getByTestId('import-lrc-ok')).toContainText('SRT valide');
     await expect(page.getByTestId('import-lrc-ok')).toContainText('2 ligne');
     expect(await page.locator('#import-lrc').getAttribute('accept')).toContain('.srt');
+    await page.locator('#import-title').fill('Chanson SRT');
     await page.getByTestId('import-next-files').click();
+    await expect(page.getByTestId('import-step-summary')).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByTestId('summary-notes')).not.toContainText('0 note');
 
     await expect(page.getByTestId('summary-lrc')).toContainText('SRT');
     const preview = page.getByTestId('import-preview');
@@ -93,7 +111,9 @@ test.describe('Import SRT et filtrage des paroles — parcours Chromium', () => 
     });
     await expect(page.getByTestId('import-lrc-ok')).toContainText('LRC valide');
     await expect(page.getByTestId('import-lrc-ok')).toContainText('2 ligne');
+    await page.locator('#import-title').fill('Chanson LRC');
     await page.getByTestId('import-next-files').click();
+    await expect(page.getByTestId('import-step-summary')).toBeVisible({ timeout: 30_000 });
     await expect(page.getByTestId('summary-lrc')).toContainText('LRC');
     await expect(page.getByTestId('import-preview')).toContainText('LRC filtré');
     await expect(page.getByTestId('import-preview')).not.toContainText('😀');
@@ -107,6 +127,39 @@ test.describe('Import SRT et filtrage des paroles — parcours Chromium', () => 
     );
     await expect(page.locator('.session-lyrics-panel')).toContainText('LRC filtré');
     await expect(page.locator('.session-lyrics-panel')).not.toContainText('😀');
+    expect(consoleErrors).toEqual([]);
+  });
+
+  test('bloque sans titre puis affiche une erreur française claire si aucune voix n’est détectée', async ({
+    page,
+  }) => {
+    const consoleErrors: string[] = [];
+    page.on('console', (message) => {
+      if (message.type() === 'error') consoleErrors.push(message.text());
+    });
+    await page.goto('/import');
+    await page.setInputFiles('#import-audio', SILENCE_AUDIO);
+    await expect(page.getByTestId('import-audio-ok')).toBeVisible({ timeout: 30_000 });
+    await page.getByTestId('import-next-audio').click();
+
+    await page.setInputFiles('#import-lrc', {
+      name: 'sans-titre.lrc',
+      mimeType: 'text/plain',
+      buffer: Buffer.from('[00:00.00]Première ligne\n[00:01.00]Deuxième ligne\n', 'utf8'),
+    });
+    await expect(page.getByTestId('import-lrc-ok')).toContainText('LRC valide');
+    await expect(page.getByTestId('import-next-files')).toBeDisabled();
+    await page.locator('#import-title').fill('Essai sans voix');
+    await expect(page.getByTestId('import-next-files')).toBeEnabled();
+    await page.getByTestId('import-next-files').click();
+
+    const error = page.getByTestId('import-generation-error');
+    await expect(error).toBeVisible({ timeout: 30_000 });
+    await expect(error).toContainText(/Génération impossible/);
+    await expect(error).toContainText(/silencieux|Aucune voix chantée/i);
+    await expect(page.getByTestId('import-generation-retry')).toBeVisible();
+    await expect(page.getByTestId('import-step-summary')).toHaveCount(0);
+    await expect(page.getByTestId('import-step-files')).toBeVisible();
     expect(consoleErrors).toEqual([]);
   });
 });

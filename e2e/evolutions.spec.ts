@@ -1,9 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
-
-const DEMO_AUDIO = resolve('public/demo/au-clair-de-la-lune.wav');
-const DEMO_CHART = resolve('public/demo/au-clair-de-la-lune.chart.json');
 
 async function startDemo(page: Page): Promise<void> {
   await page.goto('/session');
@@ -12,14 +8,6 @@ async function startDemo(page: Page): Promise<void> {
   await expect(page.getByTestId('session-song-title')).toHaveText('Au clair de la lune');
   await page.getByTestId('session-toggle').click();
   await expect(screen).toHaveAttribute('data-session-status', 'playing', { timeout: 15_000 });
-}
-
-async function setAssistantClock(page: Page, seconds: number): Promise<void> {
-  await page.getByTestId('lrc-assistant-audio').evaluate((node, time) => {
-    const audio = node as HTMLAudioElement;
-    audio.currentTime = time;
-    audio.dispatchEvent(new Event('timeupdate', { bubbles: true }));
-  }, seconds);
 }
 
 test.describe('Évolutions après la v1.0 (#59–#64) — parcours Chromium', () => {
@@ -178,96 +166,6 @@ test.describe('Évolutions après la v1.0 (#59–#64) — parcours Chromium', ()
       'data-session-status',
       'paused',
     );
-    expect(consoleErrors).toEqual([]);
-  });
-
-  test('assistant LRC tap-to-sync : horloge audio, export .lrc et enregistrement', async ({
-    page,
-  }) => {
-    const consoleErrors: string[] = [];
-    page.on('console', (message) => {
-      if (message.type() === 'error') consoleErrors.push(message.text());
-    });
-    await page.goto('/import');
-    await page.setInputFiles('#import-audio', DEMO_AUDIO);
-    await expect(page.getByTestId('import-audio-ok')).toBeVisible({ timeout: 30_000 });
-    await page.getByTestId('import-next-audio').click();
-    await page.setInputFiles('#import-chart', DEMO_CHART);
-    await expect(page.getByTestId('import-chart-ok')).toBeVisible({ timeout: 15_000 });
-    await page.getByTestId('open-lrc-assistant').click();
-
-    await expect(page.getByTestId('lrc-sync-assistant')).toBeVisible();
-    await expect(page.getByTestId('lrc-assistant-empty')).toContainText(/audio sans parole/i);
-    await expect(page.getByTestId('lrc-tap')).toBeDisabled();
-    await page
-      .getByTestId('lrc-assistant-text')
-      .fill('Premier vers\nDeuxième vers\nTroisième vers');
-    await expect(page.getByTestId('lrc-assistant-remaining')).toContainText('3 lignes à horodater');
-
-    // Attend les métadonnées de l'audio local avant de manipuler son horloge.
-    await expect
-      .poll(
-        () =>
-          page
-            .getByTestId('lrc-assistant-audio')
-            .evaluate((node) => (node as HTMLAudioElement).readyState),
-        { timeout: 15_000 },
-      )
-      .toBeGreaterThanOrEqual(1);
-    await setAssistantClock(page, 1.24);
-    await page.getByTestId('lrc-tap').click();
-    await expect(page.getByTestId('lrc-line-0')).toHaveAttribute('data-stamped', 'true');
-    // Taps rapides au même instant : la ligne suivante est décalée sans blocage.
-    await setAssistantClock(page, 1.24);
-    await page.getByTestId('lrc-tap').click();
-    await expect(page.getByTestId('lrc-line-1')).toHaveAttribute('data-stamped', 'true');
-    await expect(page.getByTestId('lrc-line-1')).toContainText('0:01.29');
-
-    // Ajustement fin de 0,05 s et prévisualisation suivant l'horloge.
-    await page.getByTestId('lrc-line-1-earlier').click();
-    await expect(page.getByTestId('lrc-line-1')).toContainText('0:01.24');
-    await page.getByTestId('lrc-line-1-later').click();
-    await expect(page.getByTestId('lrc-line-1')).toContainText('0:01.29');
-    await setAssistantClock(page, 1.25);
-    await expect(page.getByTestId('lrc-line-0')).toHaveAttribute('data-active', 'true');
-    await setAssistantClock(page, 1.3);
-    await expect(page.getByTestId('lrc-line-1')).toHaveAttribute('data-active', 'true');
-
-    // Touche T hors champ de saisie pour la dernière ligne.
-    await page.getByTestId('lrc-tap').focus();
-    await setAssistantClock(page, 4.2);
-    await page.keyboard.press('t');
-    await expect(page.getByTestId('lrc-line-2')).toHaveAttribute('data-stamped', 'true');
-    await expect(page.getByTestId('lrc-assistant-remaining')).toContainText(
-      'Toutes les lignes sont horodatées',
-    );
-    await expect(page.getByTestId('lrc-assistant-apply')).toBeEnabled();
-
-    const downloadPromise = page.waitForEvent('download');
-    await page.getByTestId('lrc-assistant-download').click();
-    const download = await downloadPromise;
-    expect(download.suggestedFilename()).toBe('paroles-synchronisees.lrc');
-    const downloaded = await download.path();
-    expect(downloaded).not.toBeNull();
-    const lrcText = readFileSync(downloaded!, 'utf8');
-    expect(lrcText).toContain('[ti:Au clair de la lune]');
-    expect(lrcText).toContain('[00:01.24] Premier vers');
-    expect(lrcText).toContain('[00:01.29] Deuxième vers');
-    expect(lrcText).toContain('[00:04.20] Troisième vers');
-
-    await page.getByTestId('lrc-assistant-apply').click();
-    await expect(page.getByTestId('lrc-sync-assistant')).not.toBeVisible();
-    await expect(page.getByTestId('import-lrc-ok')).toContainText('3 ligne');
-    await page.getByTestId('import-next-files').click();
-    await expect(page.getByTestId('summary-lrc')).toContainText('3 ligne');
-    await page.getByTestId('import-save').click();
-    await expect(page).toHaveURL(/\/session\?song=/, { timeout: 15_000 });
-    await expect(page.getByTestId('session-screen')).toHaveAttribute(
-      'data-session-status',
-      'ready',
-      { timeout: 15_000 },
-    );
-    await expect(page.locator('.session-lyrics-panel')).toContainText('Premier vers');
     expect(consoleErrors).toEqual([]);
   });
 

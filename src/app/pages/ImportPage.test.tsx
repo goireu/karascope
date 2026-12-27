@@ -3,12 +3,12 @@ import { resolve } from 'node:path';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
-import { Midi } from '@tonejs/midi';
 import { describe, expect, it, vi } from 'vitest';
-import { validChart } from '../../song/__fixtures__/charts';
+import type { Chart } from '../../song/types';
 import { loadSessionSong } from '../../session/songLoader';
 import { deleteKarascopeDatabase, openSongStorage, StorageQuotaError } from '../../storage';
-import { ImportPage } from './ImportPage';
+import { AutoChartAbortError, AutoChartError } from '../../import';
+import { ImportPage, type ChartGenerator } from './ImportPage';
 
 function makeAudio(name = 'ma-voix.wav', type = 'audio/wav', bytes = 4096): File {
   return new File([new Uint8Array(bytes)], name, { type });
@@ -35,153 +35,178 @@ function renderImport(options: Parameters<typeof ImportPage>[0] = {}) {
   );
 }
 
-function makeMidiFile(
-  tracks: {
-    name: string;
-    channel?: number;
-    notes: { midi: number; ticks: number; durationTicks: number }[];
-  }[],
-  name = 'melodie.mid',
-): File {
-  const midi = new Midi();
-  midi.header.setTempo(120);
-  for (const spec of tracks) {
-    const track = midi.addTrack();
-    track.name = spec.name;
-    track.channel = spec.channel ?? 0;
-    for (const note of spec.notes) track.addNote(note);
-  }
-  return new File([midi.toArray() as BlobPart], name, { type: 'audio/midi' });
+function generatedChart(
+  input: Parameters<ChartGenerator>[0],
+  duration = input.audio.duration || 12.5,
+): Chart {
+  return {
+    schemaVersion: 1,
+    id: input.id?.trim() || 'chanson-generee',
+    title: input.title,
+    ...(input.artist ? { artist: input.artist } : {}),
+    duration,
+    lyrics: [...input.lyrics],
+    notes: [
+      { start: 0, end: Math.min(1, duration), midi: 60, confidence: 0.9 },
+      {
+        start: Math.min(1.1, duration * 0.5),
+        end: Math.min(2, duration),
+        midi: 64,
+        confidence: 0.88,
+      },
+    ],
+  };
+}
+
+function stubGenerator(chartFactory: ChartGenerator = async (input) => generatedChart(input)) {
+  return vi.fn(chartFactory);
 }
 
 const decodeOk = vi.fn(async () => ({ duration: 12.5 }));
 
-describe('ImportPage — parcours complet (#38)', () => {
-  it('importe audio + LRC + chart, affiche le résumé et ouvre la session enregistrée', async () => {
+async function goToFilesStep(user: ReturnType<typeof userEvent.setup>): Promise<void> {
+  await user.upload(screen.getByLabelText(/Fichier audio/), makeAudio());
+  await screen.findByTestId('import-audio-ok');
+  await user.click(screen.getByTestId('import-next-audio'));
+  expect(screen.getByTestId('import-step-files')).toBeInTheDocument();
+}
+
+describe('ImportPage — import simplifié audio + sous-titres (#79)', () => {
+  it('importe audio + LRC, génère la partition, affiche le résumé et ouvre la session', async () => {
     const user = userEvent.setup();
     const databaseName = `karascope-import-test-${Date.now()}`;
     const storageFactory = vi.fn(() => openSongStorage({ databaseName }));
-    renderImport({ decodeAudio: decodeOk, storageFactory });
+    const generateChart = stubGenerator();
+    renderImport({ decodeAudio: decodeOk, storageFactory, generateChart });
 
+    expect(screen.getByTestId('audio-required')).toHaveTextContent(/obligatoire/);
+    expect(screen.getByTestId('import-next-audio')).toBeDisabled();
     const audioInput = screen.getByLabelText(/Fichier audio/);
     await user.upload(audioInput, makeAudio());
     expect(await screen.findByTestId('import-audio-ok')).toHaveTextContent(/12,5|12\.50|0:12/);
     expect(screen.getByTestId('import-next-audio')).toBeEnabled();
     await user.click(screen.getByTestId('import-next-audio'));
 
+    // Aucun contrôle de partition, MIDI ou tap-to-sync n'est proposé.
     expect(screen.getByTestId('import-step-files')).toBeInTheDocument();
-    expect(screen.getByTestId('chart-required')).toHaveTextContent(/obligatoire/);
+    expect(screen.queryByLabelText(/Partition chart\.json/i)).not.toBeInTheDocument();
+    expect(screen.queryByTestId('import-chart')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('import-midi-panel')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('open-lrc-assistant')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('example-chart-download')).not.toBeInTheDocument();
+    expect(screen.queryByText(/Import MIDI/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/tap-to-sync/i)).not.toBeInTheDocument();
+    expect(screen.getByTestId('lrc-required')).toHaveTextContent(/obligatoires/);
     expect(screen.getByTestId('import-next-files')).toBeDisabled();
-    expect(screen.getByTestId('example-chart-download')).toHaveAttribute(
-      'href',
-      '/exemple-chart.json',
-    );
-    expect(screen.getByTestId('example-chart-download')).toHaveAttribute('download');
 
-    const chart = { ...validChart, id: 'import-1', title: 'Chanson importée', artist: 'Artiste' };
+    const lrc =
+      '[ti:Chanson importée]\n[ar:Artiste]\n[00:00.50]Bonjour le monde\n[00:04.00]Encore une ligne\n';
     await user.upload(
-      screen.getByLabelText(/Partition chart.json/),
-      makeText('chart.json', JSON.stringify(chart), 'application/json'),
+      screen.getByLabelText(/Sous-titres LRC ou SRT/),
+      makeText('paroles.lrc', lrc),
     );
-    expect(await screen.findByTestId('import-chart-ok')).toHaveTextContent(/5 note/);
+    expect(await screen.findByTestId('import-lrc-ok')).toHaveTextContent(/2 ligne/);
     expect(screen.getByLabelText(/Titre de la chanson/)).toHaveValue('Chanson importée');
     expect(screen.getByLabelText(/Artiste/)).toHaveValue('Artiste');
-
-    const lrc = '[00:00.50]Bonjour le monde\n[00:04.00]Encore une ligne\n';
-    await user.upload(screen.getByLabelText(/Paroles LRC/), makeText('paroles.lrc', lrc));
-    expect(await screen.findByTestId('import-lrc-ok')).toHaveTextContent(/2 ligne/);
     expect(screen.getByTestId('import-next-files')).toBeEnabled();
     expect(storageFactory).not.toHaveBeenCalled();
-    await user.click(screen.getByTestId('import-next-files'));
 
-    expect(screen.getByTestId('import-step-summary')).toBeInTheDocument();
+    await user.click(screen.getByTestId('import-next-files'));
+    await waitFor(() => expect(generateChart).toHaveBeenCalledTimes(1));
+    const [generatorInput] = generateChart.mock.calls[0] as unknown as [
+      Parameters<ChartGenerator>[0],
+    ];
+    expect(generatorInput).toMatchObject({
+      title: 'Chanson importée',
+      artist: 'Artiste',
+      audio: { duration: 12.5 },
+    });
+    expect(generatorInput.lyrics.map((line) => line.text)).toEqual([
+      'Bonjour le monde',
+      'Encore une ligne',
+    ]);
+
+    expect(await screen.findByTestId('import-step-summary')).toBeInTheDocument();
     expect(screen.getByTestId('summary-title')).toHaveTextContent('Chanson importée');
     expect(screen.getByTestId('summary-artist')).toHaveTextContent('Artiste');
     expect(screen.getByTestId('summary-duration')).toHaveTextContent('0:12');
-    expect(screen.getByTestId('summary-notes')).toHaveTextContent('5 note');
+    expect(screen.getByTestId('summary-notes')).toHaveTextContent('2 note');
     expect(screen.getByTestId('summary-lrc')).toHaveTextContent(/2 ligne/);
     expect(screen.getByTestId('summary-audio')).toHaveTextContent(/ma-voix\.wav/);
-    expect(screen.getByTestId('summary-chart')).toHaveTextContent(/chart\.json/);
+    expect(screen.getByTestId('summary-chart')).toHaveTextContent(/Générée automatiquement/);
     expect(screen.getByTestId('import-preview')).toHaveTextContent(/Bonjour le monde/);
 
     await user.click(screen.getByTestId('import-save'));
     await waitFor(() =>
-      expect(screen.getByTestId('location')).toHaveTextContent('/session?song=import-1'),
+      expect(screen.getByTestId('location')).toHaveTextContent(/^\/session\?song=/),
     );
     expect(storageFactory).toHaveBeenCalledTimes(1);
 
     const check = await openSongStorage({ databaseName });
     const songs = await check.listSongs();
     expect(songs).toHaveLength(1);
-    expect(songs[0]).toMatchObject({ id: 'import-1', title: 'Chanson importée', hasLrc: true });
-    const stored = await check.getSong('import-1');
+    expect(songs[0]).toMatchObject({
+      title: 'Chanson importée',
+      artist: 'Artiste',
+      hasLrc: true,
+    });
+    const stored = await check.getSong(songs[0]!.id);
     expect(stored.lrcText).toBe(lrc);
     expect(stored.audio.size).toBe(4096);
+    expect(stored.chart.notes).toHaveLength(2);
     check.close();
     await deleteKarascopeDatabase(databaseName);
   });
 
-  it('bloque l’étape suivante sans chart ou avec un chart invalide, avec message français', async () => {
-    const user = userEvent.setup();
+  it('bloque la génération sans sous-titres ou sans titre, avec messages français explicites', async () => {
+    const user = userEvent.setup({ applyAccept: false });
     const storageFactory = vi.fn();
-    renderImport({ decodeAudio: decodeOk, storageFactory });
-    await user.upload(screen.getByLabelText(/Fichier audio/), makeAudio());
-    await screen.findByTestId('import-audio-ok');
-    await user.click(screen.getByTestId('import-next-audio'));
+    const generateChart = stubGenerator();
+    renderImport({ decodeAudio: decodeOk, storageFactory, generateChart });
+    await goToFilesStep(user);
 
     expect(screen.getByTestId('import-next-files')).toBeDisabled();
-    expect(screen.getByTestId('chart-required')).toHaveTextContent(/obligatoire/);
+    expect(screen.getByTestId('lrc-required')).toHaveTextContent(
+      /sous-titres LRC ou SRT sont obligatoires/i,
+    );
 
     await user.upload(
-      screen.getByLabelText(/Partition chart.json/),
-      makeText('invalide.json', JSON.stringify({ ...validChart, schemaVersion: 99 })),
+      screen.getByLabelText(/Sous-titres LRC ou SRT/),
+      makeText('paroles.pdf', 'contenu', 'application/pdf'),
     );
-    expect(await screen.findByRole('alert')).toHaveTextContent(/invalide|version de schéma/);
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      /Format de paroles non pris en charge/,
+    );
     expect(screen.getByTestId('import-next-files')).toBeDisabled();
 
     await user.upload(
-      screen.getByLabelText(/Partition chart.json/),
-      makeText('long.json', JSON.stringify({ ...validChart, duration: 20 })),
+      screen.getByLabelText(/Sous-titres LRC ou SRT/),
+      makeText('ok.lrc', '[00:00.50]Bonjour 😀 filtré\n'),
     );
-    expect(await screen.findByRole('alert')).toHaveTextContent(/annonce une durée de 20 s/);
+    expect(await screen.findByTestId('import-lrc-ok')).toHaveTextContent(/LRC valide/);
+    const title = screen.getByLabelText(/Titre de la chanson/);
+    expect(title).toHaveValue('');
     expect(screen.getByTestId('import-next-files')).toBeDisabled();
+    await user.type(title, 'Mon titre');
+    expect(screen.getByTestId('import-next-files')).toBeEnabled();
+    await user.clear(title);
+    expect(screen.getByTestId('import-next-files')).toBeDisabled();
+    expect(screen.getByRole('alert')).toHaveTextContent(/titre de la chanson est obligatoire/i);
+    expect(generateChart).not.toHaveBeenCalled();
     expect(storageFactory).not.toHaveBeenCalled();
   });
 
-  it('refuse un LRC hors durée, un audio trop lourd ou indécodable sans écriture', async () => {
+  it('refuse un audio trop lourd ou indécodable et bloque la suite sans écriture', async () => {
     const user = userEvent.setup();
     const storageFactory = vi.fn();
-    renderImport({ decodeAudio: decodeOk, storageFactory });
-
+    const view = renderImport({ decodeAudio: decodeOk, storageFactory });
     const audioInput = screen.getByLabelText(/Fichier audio/);
+
     await user.upload(audioInput, makeAudio('trop-lourd.wav', 'audio/wav', 51 * 1024 * 1024));
     expect(await screen.findByRole('alert')).toHaveTextContent(/trop volumineux.*50 Mo/);
     expect(screen.getByTestId('import-next-audio')).toBeDisabled();
+    view.unmount();
 
-    await user.upload(audioInput, makeAudio());
-    await screen.findByTestId('import-audio-ok');
-    await user.click(screen.getByTestId('import-next-audio'));
-    await user.upload(
-      screen.getByLabelText(/Partition chart.json/),
-      makeText('chart.json', JSON.stringify(validChart), 'application/json'),
-    );
-    await screen.findByTestId('import-chart-ok');
-    await user.upload(
-      screen.getByLabelText(/Paroles LRC/),
-      makeText('tard.lrc', '[00:30.00]Trop tard\n'),
-    );
-    expect(await screen.findByRole('alert')).toHaveTextContent(/au-delà de la durée/);
-    expect(screen.getByTestId('import-next-files')).toBeDisabled();
-
-    await user.upload(screen.getByLabelText(/Paroles LRC/), makeText('ok.lrc', '[00:01.00]Ok\n'));
-    await screen.findByTestId('import-lrc-ok');
-    expect(screen.getByTestId('import-next-files')).toBeEnabled();
-    expect(storageFactory).not.toHaveBeenCalled();
-  });
-
-  it('annonce un audio indécodable avec explication et bloque la suite', async () => {
-    const user = userEvent.setup();
-    const storageFactory = vi.fn();
     renderImport({
       decodeAudio: async () => {
         throw new Error('indécodable');
@@ -194,25 +219,123 @@ describe('ImportPage — parcours complet (#38)', () => {
     expect(storageFactory).not.toHaveBeenCalled();
   });
 
+  it('affiche la progression, annule la génération puis permet de réessayer', async () => {
+    const user = userEvent.setup();
+    const storageFactory = vi.fn(async () => ({
+      createSong: vi.fn(async () => ({}) as never),
+      close: vi.fn(),
+    }));
+    let capturedSignal: AbortSignal | undefined;
+    let callCount = 0;
+    const generateChart = vi.fn<ChartGenerator>((input, options) => {
+      callCount += 1;
+      if (callCount === 1) {
+        capturedSignal = options?.signal;
+        options?.onProgress?.({
+          phase: 'pitch',
+          ratio: 0.42,
+          message: 'Analyse de la hauteur… 21/50 trames',
+        });
+        return new Promise<Chart>((_resolvePromise, reject) => {
+          options?.signal?.addEventListener('abort', () => reject(new AutoChartAbortError()));
+        });
+      }
+      options?.onProgress?.({ phase: 'validate', ratio: 1, message: 'Partition générée.' });
+      return Promise.resolve(generatedChart(input));
+    });
+    renderImport({ decodeAudio: decodeOk, storageFactory, generateChart });
+    await goToFilesStep(user);
+    await user.type(screen.getByLabelText(/Titre de la chanson/), 'Essai annulé');
+    await user.upload(
+      screen.getByLabelText(/Sous-titres LRC ou SRT/),
+      makeText('paroles.lrc', '[00:00.50]Bonjour\n'),
+    );
+    await screen.findByTestId('import-lrc-ok');
+    await user.click(screen.getByTestId('import-next-files'));
+
+    expect(await screen.findByTestId('import-generation')).toBeInTheDocument();
+    expect(screen.getByTestId('import-generation-progress')).toHaveTextContent(/42 %/);
+    expect(screen.getByTestId('import-generation-message')).toHaveTextContent(
+      'Analyse de la hauteur… 21/50 trames',
+    );
+    expect(screen.getByTestId('import-next-files')).toBeDisabled();
+
+    await user.click(screen.getByTestId('import-generation-cancel'));
+    expect(await screen.findByTestId('import-generation-cancelled')).toHaveTextContent(
+      /Génération annulée/,
+    );
+    expect(capturedSignal?.aborted).toBe(true);
+    expect(screen.queryByTestId('import-step-summary')).not.toBeInTheDocument();
+
+    await user.click(screen.getByTestId('import-next-files'));
+    expect(await screen.findByTestId('import-step-summary')).toBeInTheDocument();
+    expect(generateChart).toHaveBeenCalledTimes(2);
+    expect(storageFactory).not.toHaveBeenCalled();
+  });
+
+  it('affiche une erreur française claire en cas d’échec d’extraction et permet de réessayer', async () => {
+    const user = userEvent.setup();
+    const storageFactory = vi.fn();
+    let callCount = 0;
+    const generateChart = vi.fn<ChartGenerator>((input) => {
+      callCount += 1;
+      if (callCount === 1) {
+        return Promise.reject(
+          new AutoChartError(
+            'NO_VOICE',
+            'Aucune voix chantée n’a été détectée dans cet audio. Vérifiez qu’il contient une mélodie audible puis réessayez.',
+          ),
+        );
+      }
+      return Promise.resolve(generatedChart(input));
+    });
+    renderImport({ decodeAudio: decodeOk, storageFactory, generateChart });
+    await goToFilesStep(user);
+    await user.type(screen.getByLabelText(/Titre de la chanson/), 'Essai échoué');
+    await user.upload(
+      screen.getByLabelText(/Sous-titres LRC ou SRT/),
+      makeText('paroles.lrc', '[00:00.50]Bonjour\n'),
+    );
+    await screen.findByTestId('import-lrc-ok');
+    await user.click(screen.getByTestId('import-next-files'));
+
+    const error = await screen.findByTestId('import-generation-error');
+    expect(error).toHaveTextContent(/Génération impossible/);
+    expect(error).toHaveTextContent(/Aucune voix chantée/);
+    expect(screen.getByTestId('import-step-files')).toBeInTheDocument();
+    expect(screen.queryByTestId('import-step-summary')).not.toBeInTheDocument();
+    expect(storageFactory).not.toHaveBeenCalled();
+
+    await user.click(screen.getByTestId('import-generation-retry'));
+    expect(await screen.findByTestId('import-step-summary')).toBeInTheDocument();
+    expect(generateChart).toHaveBeenCalledTimes(2);
+  });
+
   it('annule à n’importe quelle étape sans créer de chanson ni de blob orphelin', async () => {
     const user = userEvent.setup();
     const databaseName = `karascope-import-cancel-${Date.now()}`;
     const storageFactory = vi.fn(() => openSongStorage({ databaseName }));
-    const view = renderImport({ decodeAudio: decodeOk, storageFactory });
+    const view = renderImport({
+      decodeAudio: decodeOk,
+      storageFactory,
+      generateChart: stubGenerator(),
+    });
     await user.click(screen.getByRole('button', { name: 'Annuler' }));
     expect(screen.getByTestId('location')).toHaveTextContent('/');
     expect(storageFactory).not.toHaveBeenCalled();
     view.unmount();
 
-    const second = renderImport({ decodeAudio: decodeOk, storageFactory });
-    await user.upload(screen.getByLabelText(/Fichier audio/), makeAudio());
-    await screen.findByTestId('import-audio-ok');
-    await user.click(screen.getByTestId('import-next-audio'));
+    const second = renderImport({
+      decodeAudio: decodeOk,
+      storageFactory,
+      generateChart: stubGenerator(),
+    });
+    await goToFilesStep(user);
     await user.upload(
-      screen.getByLabelText(/Partition chart.json/),
-      makeText('chart.json', JSON.stringify(validChart), 'application/json'),
+      screen.getByLabelText(/Sous-titres LRC ou SRT/),
+      makeText('paroles.lrc', '[00:00.50]Bonjour\n'),
     );
-    await screen.findByTestId('import-chart-ok');
+    await screen.findByTestId('import-lrc-ok');
     await user.click(screen.getByRole('button', { name: 'Annuler' }));
     expect(screen.getByTestId('location')).toHaveTextContent('/');
     expect(storageFactory).not.toHaveBeenCalled();
@@ -232,19 +355,25 @@ describe('ImportPage — parcours complet (#38)', () => {
       },
       close: vi.fn(),
     }));
-    renderImport({ decodeAudio: decodeOk, storageFactory });
+    renderImport({
+      decodeAudio: decodeOk,
+      storageFactory,
+      generateChart: stubGenerator(),
+    });
     const dropzone = screen.getByTestId('import-audio-dropzone');
     fireEvent.dragOver(dropzone);
     expect(dropzone).toHaveAttribute('data-dragging', 'true');
     fireEvent.drop(dropzone, { dataTransfer: { files: [makeAudio()] } });
     await screen.findByTestId('import-audio-ok');
     await user.click(screen.getByTestId('import-next-audio'));
+    await user.type(screen.getByLabelText(/Titre de la chanson/), 'Quota');
     await user.upload(
-      screen.getByLabelText(/Partition chart.json/),
-      makeText('chart.json', JSON.stringify(validChart), 'application/json'),
+      screen.getByLabelText(/Sous-titres LRC ou SRT/),
+      makeText('paroles.lrc', '[00:00.50]Bonjour\n'),
     );
-    await screen.findByTestId('import-chart-ok');
+    await screen.findByTestId('import-lrc-ok');
     await user.click(screen.getByTestId('import-next-files'));
+    await screen.findByTestId('import-step-summary');
     await user.click(screen.getByTestId('import-save'));
     const error = await screen.findByTestId('import-save-error');
     expect(error).toHaveTextContent(/stockage du navigateur est plein/i);
@@ -252,28 +381,22 @@ describe('ImportPage — parcours complet (#38)', () => {
     expect(screen.getByTestId('import-step-summary')).toBeInTheDocument();
   });
 
-  it('permet de personnaliser titre et artiste dans le résumé final', async () => {
+  it('permet de personnaliser titre et artiste avant la génération', async () => {
     const user = userEvent.setup();
     const createSong = vi.fn(async () => ({}) as never);
     const storageFactory = vi.fn(async () => ({ createSong, close: vi.fn() }));
-    renderImport({ decodeAudio: decodeOk, storageFactory });
-    await user.upload(screen.getByLabelText(/Fichier audio/), makeAudio());
-    await screen.findByTestId('import-audio-ok');
-    await user.click(screen.getByTestId('import-next-audio'));
+    const generateChart = stubGenerator();
+    renderImport({ decodeAudio: decodeOk, storageFactory, generateChart });
+    await goToFilesStep(user);
+    await user.type(screen.getByLabelText(/Titre de la chanson/), 'Mon titre');
+    await user.type(screen.getByLabelText(/Artiste/), 'Moi-même');
     await user.upload(
-      screen.getByLabelText(/Partition chart.json/),
-      makeText('chart.json', JSON.stringify(validChart), 'application/json'),
+      screen.getByLabelText(/Sous-titres LRC ou SRT/),
+      makeText('paroles.lrc', '[00:00.50]Bonjour\n'),
     );
-    await screen.findByTestId('import-chart-ok');
-    const title = screen.getByLabelText(/Titre de la chanson/);
-    await user.clear(title);
-    expect(screen.getByTestId('import-next-files')).toBeDisabled();
-    await user.type(title, 'Mon titre');
-    const artist = screen.getByLabelText(/Artiste/);
-    await user.clear(artist);
-    await user.type(artist, 'Moi-même');
+    await screen.findByTestId('import-lrc-ok');
     await user.click(screen.getByTestId('import-next-files'));
-    expect(screen.getByTestId('summary-title')).toHaveTextContent('Mon titre');
+    expect(await screen.findByTestId('summary-title')).toHaveTextContent('Mon titre');
     expect(screen.getByTestId('summary-artist')).toHaveTextContent('Moi-même');
     await user.click(screen.getByTestId('import-save'));
     await waitFor(() => expect(createSong).toHaveBeenCalled());
@@ -283,110 +406,30 @@ describe('ImportPage — parcours complet (#38)', () => {
     expect(draft.chart).toMatchObject({ title: 'Mon titre', artist: 'Moi-même' });
   });
 
-  it('importe une mélodie MIDI, affiche l’aperçu avec offset puis applique les notes à la partition', async () => {
+  it('génère une partition réelle depuis un PCM synthétique décodé dans le navigateur', async () => {
     const user = userEvent.setup();
+    const sampleRate = 16000;
+    const samples = new Float32Array(sampleRate);
+    for (let index = 0; index < samples.length; index += 1) {
+      samples[index] = 0.5 * Math.sin((2 * Math.PI * 440 * index) / sampleRate);
+    }
     const createSong = vi.fn(async () => ({}) as never);
     const storageFactory = vi.fn(async () => ({ createSong, close: vi.fn() }));
-    renderImport({ decodeAudio: decodeOk, storageFactory });
-    await user.upload(screen.getByLabelText(/Fichier audio/), makeAudio());
-    await screen.findByTestId('import-audio-ok');
-    await user.click(screen.getByTestId('import-next-audio'));
+    renderImport({
+      decodeAudio: async () => ({ duration: 1, samples, sampleRate }),
+      storageFactory,
+    });
+    await goToFilesStep(user);
+    await user.type(screen.getByLabelText(/Titre de la chanson/), 'Sinus réel');
     await user.upload(
-      screen.getByLabelText(/Partition chart.json/),
-      makeText('chart.json', JSON.stringify({ ...validChart, id: 'midi-1' }), 'application/json'),
+      screen.getByLabelText(/Sous-titres LRC ou SRT/),
+      makeText('paroles.lrc', '[00:00.00]La\n'),
     );
-    await screen.findByTestId('import-chart-ok');
-
-    expect(screen.getByTestId('import-midi-rhythm-note')).toHaveTextContent(
-      /doit suivre le rythme de l’enregistrement audio/,
-    );
-    const midiFile = makeMidiFile([
-      {
-        name: 'Lead voix',
-        notes: [
-          { midi: 60, ticks: 0, durationTicks: 480 },
-          { midi: 62, ticks: 480, durationTicks: 480 },
-        ],
-      },
-    ]);
-    await user.upload(screen.getByLabelText(/Fichier MIDI/), midiFile);
-    const preview = await screen.findByTestId('import-midi-preview');
-    await waitFor(() => expect(preview).toHaveTextContent(/2 note/));
-    expect(preview).toHaveTextContent(/0\.00 s/);
-    expect(preview).toHaveTextContent(/1\.00 s/);
-    expect(screen.getByLabelText(/Piste de mélodie/)).toHaveValue('0');
-
-    const offset = screen.getByLabelText(/Offset MIDI/);
-    await user.clear(offset);
-    await user.type(offset, '0.5');
-    await waitFor(() => expect(preview).toHaveTextContent(/0\.50 s/));
-    expect(preview).toHaveTextContent(/1\.50 s/);
-
-    await user.click(screen.getByTestId('import-midi-apply'));
-    expect(await screen.findByTestId('import-midi-applied')).toHaveTextContent(
-      /2 note\(s\) MIDI appliquée\(s\)/,
-    );
+    await screen.findByTestId('import-lrc-ok');
     await user.click(screen.getByTestId('import-next-files'));
-    expect(screen.getByTestId('summary-notes')).toHaveTextContent('2 note');
-    await user.click(screen.getByTestId('import-save'));
-    await waitFor(() => expect(createSong).toHaveBeenCalled());
-    const draft = (createSong.mock.calls[0] as unknown as [{ chart: { notes: unknown[] } }])[0];
-    expect(draft.chart.notes).toEqual([
-      { start: 0.5, end: 1, midi: 60 },
-      { start: 1, end: 1.5, midi: 62 },
-    ]);
-  });
-
-  it('affiche des erreurs françaises pour un MIDI illisible ou sans piste mélodique', async () => {
-    const user = userEvent.setup();
-    const storageFactory = vi.fn();
-    renderImport({ decodeAudio: decodeOk, storageFactory });
-    await user.upload(screen.getByLabelText(/Fichier audio/), makeAudio());
-    await screen.findByTestId('import-audio-ok');
-    await user.click(screen.getByTestId('import-next-audio'));
-
-    await user.upload(
-      screen.getByLabelText(/Fichier MIDI/),
-      makeText('faux.mid', 'ceci nest pas un midi'),
-    );
-    expect(await screen.findByRole('alert')).toHaveTextContent(/corrompu ou illisible/);
-
-    await user.upload(
-      screen.getByLabelText(/Fichier MIDI/),
-      makeMidiFile([
-        {
-          name: 'Batterie',
-          channel: 9,
-          notes: [{ midi: 36, ticks: 0, durationTicks: 240 }],
-        },
-      ]),
-    );
-    expect(await screen.findByRole('alert')).toHaveTextContent(
-      /Aucune piste mélodique non percussive/,
-    );
-    expect(storageFactory).not.toHaveBeenCalled();
-  });
-
-  it('refuse d’appliquer le MIDI sans partition chargée', async () => {
-    const user = userEvent.setup();
-    renderImport({ decodeAudio: decodeOk, storageFactory: vi.fn() });
-    await user.upload(screen.getByLabelText(/Fichier audio/), makeAudio());
-    await screen.findByTestId('import-audio-ok');
-    await user.click(screen.getByTestId('import-next-audio'));
-    await user.upload(
-      screen.getByLabelText(/Fichier MIDI/),
-      makeMidiFile([
-        {
-          name: 'Lead',
-          notes: [{ midi: 60, ticks: 0, durationTicks: 480 }],
-        },
-      ]),
-    );
-    await screen.findByTestId('import-midi-preview');
-    await user.click(screen.getByTestId('import-midi-apply'));
-    expect(await screen.findByTestId('import-midi-error')).toHaveTextContent(
-      /Chargez d’abord une partition chart\.json valide/,
-    );
+    expect(await screen.findByTestId('import-step-summary')).toBeInTheDocument();
+    expect(screen.getByTestId('summary-notes')).not.toHaveTextContent('0 note');
+    expect(screen.getByTestId('summary-alignment')).toHaveTextContent(/1 ligne/);
   });
 });
 
@@ -395,25 +438,14 @@ describe('ImportPage — paroles SRT et filtrage', () => {
     const user = userEvent.setup();
     const databaseName = `karascope-import-srt-${Date.now()}`;
     const storageFactory = vi.fn(() => openSongStorage({ databaseName }));
-    renderImport({ decodeAudio: decodeOk, storageFactory });
+    const generateChart = stubGenerator();
+    renderImport({ decodeAudio: decodeOk, storageFactory, generateChart });
+    await goToFilesStep(user);
 
-    await user.upload(screen.getByLabelText(/Fichier audio/), makeAudio());
-    await screen.findByTestId('import-audio-ok');
-    await user.click(screen.getByTestId('import-next-audio'));
-
-    const parolesInput = screen.getByLabelText(/Paroles LRC/);
+    const parolesInput = screen.getByLabelText(/Sous-titres LRC ou SRT/);
     expect(parolesInput).toHaveAttribute('accept', expect.stringContaining('.srt'));
     expect(parolesInput).toHaveAttribute('accept', expect.stringContaining('.lrc'));
-
-    await user.upload(
-      screen.getByLabelText(/Partition chart.json/),
-      makeText(
-        'chart.json',
-        JSON.stringify({ ...validChart, id: 'srt-1', title: 'Chanson SRT' }),
-        'application/json',
-      ),
-    );
-    await screen.findByTestId('import-chart-ok');
+    await user.type(screen.getByLabelText(/Titre de la chanson/), 'Chanson SRT');
 
     const srt = [
       '\uFEFF1',
@@ -431,6 +463,7 @@ describe('ImportPage — paroles SRT et filtrage', () => {
     expect(screen.getByTestId('import-next-files')).toBeEnabled();
 
     await user.click(screen.getByTestId('import-next-files'));
+    await screen.findByTestId('import-step-summary');
     expect(screen.getByTestId('summary-lrc')).toHaveTextContent(/SRT/);
     expect(screen.getByTestId('summary-lrc')).toHaveTextContent(/2 ligne/);
     const preview = screen.getByTestId('import-preview');
@@ -441,13 +474,13 @@ describe('ImportPage — paroles SRT et filtrage', () => {
 
     await user.click(screen.getByTestId('import-save'));
     await waitFor(() =>
-      expect(screen.getByTestId('location')).toHaveTextContent('/session?song=srt-1'),
+      expect(screen.getByTestId('location')).toHaveTextContent(/^\/session\?song=/),
     );
 
     const check = await openSongStorage({ databaseName });
     const songs = await check.listSongs();
-    expect(songs[0]).toMatchObject({ id: 'srt-1', title: 'Chanson SRT', hasLrc: true });
-    const stored = await check.getSong('srt-1');
+    expect(songs[0]).toMatchObject({ title: 'Chanson SRT', hasLrc: true });
+    const stored = await check.getSong(songs[0]!.id);
     expect(stored.lrcText).toBe('[00:00.500] Bonjour le monde\n[00:04.000] Encore & une ligne\n');
     expect(stored.lyricsLines).toEqual([
       { start: 0.5, end: 2, text: 'Bonjour le monde' },
@@ -456,7 +489,7 @@ describe('ImportPage — paroles SRT et filtrage', () => {
     check.close();
 
     const loaded = await loadSessionSong({
-      songId: 'srt-1',
+      songId: songs[0]!.id,
       storageFactory: () => openSongStorage({ databaseName }),
     });
     expect(loaded.lyrics).toEqual([
@@ -470,16 +503,10 @@ describe('ImportPage — paroles SRT et filtrage', () => {
   it('affiche des erreurs claires pour un SRT vide, invalide, hors durée ou de mauvais type', async () => {
     const user = userEvent.setup({ applyAccept: false });
     const storageFactory = vi.fn();
-    renderImport({ decodeAudio: decodeOk, storageFactory });
-    await user.upload(screen.getByLabelText(/Fichier audio/), makeAudio());
-    await screen.findByTestId('import-audio-ok');
-    await user.click(screen.getByTestId('import-next-audio'));
-    await user.upload(
-      screen.getByLabelText(/Partition chart.json/),
-      makeText('chart.json', JSON.stringify(validChart), 'application/json'),
-    );
-    await screen.findByTestId('import-chart-ok');
-    const parolesInput = screen.getByLabelText(/Paroles LRC/);
+    const generateChart = stubGenerator();
+    renderImport({ decodeAudio: decodeOk, storageFactory, generateChart });
+    await goToFilesStep(user);
+    const parolesInput = screen.getByLabelText(/Sous-titres LRC ou SRT/);
 
     await user.upload(parolesInput, makeText('vide.srt', '', 'application/x-subrip'));
     expect(await screen.findByRole('alert')).toHaveTextContent(/fichier SRT.*est vide/i);
@@ -499,74 +526,73 @@ describe('ImportPage — paroles SRT et filtrage', () => {
     await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent(/au-delà de la durée/));
     expect(screen.getByTestId('import-next-files')).toBeDisabled();
 
-    await user.upload(parolesInput, makeText('paroles.pdf', 'contenu', 'application/pdf'));
-    await waitFor(() =>
-      expect(screen.getByRole('alert')).toHaveTextContent(/Format de paroles non pris en charge/),
-    );
-    expect(screen.getByTestId('import-next-files')).toBeDisabled();
-    expect(storageFactory).not.toHaveBeenCalled();
-
     await user.upload(parolesInput, makeText('ok.lrc', '[00:01.00]LRC 😀 filtré\n', 'text/plain'));
     expect(await screen.findByTestId('import-lrc-ok')).toHaveTextContent(/LRC valide/);
     expect(screen.getByTestId('import-lrc-ok')).toHaveTextContent(/1 ligne/);
-    expect(screen.getByTestId('import-next-files')).toBeEnabled();
+    expect(generateChart).not.toHaveBeenCalled();
+    expect(storageFactory).not.toHaveBeenCalled();
   });
 });
 
-describe('ImportPage — partition avec alignement syllabique (#78)', () => {
+describe('ImportPage — alignement syllabique généré (#78, #79)', () => {
   it('affiche le résumé d’alignement, le conserve et l’expose au chargement', async () => {
     const user = userEvent.setup();
     const databaseName = `karascope-import-align-test-${Date.now()}`;
     const storageFactory = vi.fn(() => openSongStorage({ databaseName }));
-    renderImport({ decodeAudio: decodeOk, storageFactory });
-
     const alignedChart = JSON.parse(
-      readFileSync(
-        resolve(process.cwd(), 'tools', 'chart', 'tests', 'fixtures', 'alignment-valid.json'),
-        'utf8',
-      ),
-    ) as typeof validChart;
-    await user.upload(screen.getByLabelText(/Fichier audio/), makeAudio());
-    await screen.findByTestId('import-audio-ok');
-    await user.click(screen.getByTestId('import-next-audio'));
-    await user.upload(
-      screen.getByLabelText(/Partition chart.json/),
-      makeText('chart-aligne.json', JSON.stringify(alignedChart), 'application/json'),
-    );
-    expect(await screen.findByTestId('import-alignment-ok')).toHaveTextContent(
-      '2 ligne(s), 5 syllabe(s), 1 mélisme(s)',
-    );
+      readFileSync(resolve(process.cwd(), 'e2e', 'fixtures', 'aligned-melody.chart.json'), 'utf8'),
+    ) as Chart;
+    const generated: Chart = {
+      ...alignedChart,
+      title: 'Mélodie alignée',
+      artist: 'Synthétique',
+    };
+    const generateChart = vi.fn<ChartGenerator>(async (input) => ({
+      ...generated,
+      id: input.id ?? 'alignement-fixture',
+      title: input.title,
+      artist: input.artist,
+    }));
+    renderImport({
+      decodeAudio: async () => ({ duration: 3 }),
+      storageFactory,
+      generateChart,
+    });
+    await goToFilesStep(user);
     const alignedLrc = [
-      '[ti:Alignement fixture]',
-      '[00:00.000]<00:00.000>La <00:00.500>lu <00:01.000>ne',
-      "[00:02.000]<00:02.000>Oh, <00:02.500>l'é",
+      '[ti:Mélodie alignée]',
+      '[ar:Synthétique]',
+      '[00:00.000]<00:00.000>Oh <00:00.988>là',
       '',
     ].join('\n');
     await user.upload(
-      screen.getByLabelText(/Paroles LRC ou SRT/),
+      screen.getByLabelText(/Sous-titres LRC ou SRT/),
       makeText('lyrics-aligned.lrc', alignedLrc),
     );
-    expect(await screen.findByTestId('import-lrc-ok')).toHaveTextContent(/LRC valide/);
+    await screen.findByTestId('import-lrc-ok');
+    expect(screen.getByLabelText(/Titre de la chanson/)).toHaveValue('Mélodie alignée');
     await user.click(screen.getByTestId('import-next-files'));
+    await screen.findByTestId('import-step-summary');
     expect(screen.getByTestId('summary-alignment')).toHaveTextContent(
-      '2 ligne(s), 5 syllabe(s), 1 mélisme(s)',
+      '1 ligne(s), 2 syllabe(s), 1 mélisme(s)',
     );
     await user.click(screen.getByTestId('import-save'));
     await waitFor(() =>
-      expect(screen.getByTestId('location')).toHaveTextContent('/session?song=alignement-fixture'),
+      expect(screen.getByTestId('location')).toHaveTextContent(/^\/session\?song=/),
     );
 
     const check = await openSongStorage({ databaseName });
-    const stored = await check.getSong('alignement-fixture');
+    const songs = await check.listSongs();
+    const stored = await check.getSong(songs[0]!.id);
     expect(stored.chart.alignment).toEqual(alignedChart.alignment);
     check.close();
 
     const loaded = await loadSessionSong({
-      songId: 'alignement-fixture',
+      songId: songs[0]!.id,
       storageFactory: () => openSongStorage({ databaseName }),
     });
-    expect(loaded.alignment?.lines[1]?.syllables[1]?.melisma).toBe(true);
-    expect(loaded.lyrics[0]?.text).toBe('La lu ne');
+    expect(loaded.alignment?.lines[0]?.syllables[1]?.melisma).toBe(true);
+    expect(loaded.lyrics[0]?.text).toBe('Oh là');
     await deleteKarascopeDatabase(databaseName);
   });
 });
