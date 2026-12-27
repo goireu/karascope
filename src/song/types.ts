@@ -112,11 +112,40 @@ export interface Chart {
   alignment?: Alignment;
 }
 
+/**
+ * Origine de la partition et des playbacks (#81).
+ * - `separated` : stems voix et instrumental réellement fournis/séparés ;
+ * - `fallback` : repli explicite sur le mix (aucune séparation neuronale prétendue) ;
+ * - `mix` : chanson historique sans information de séparation.
+ */
+export type SeparationStatus = 'separated' | 'fallback' | 'mix';
+
+/** Métadonnées de séparation voix / instrumental stockées avec la chanson. */
+export interface SongSeparation {
+  status: SeparationStatus;
+  /** Moteur ayant produit les stems (ex. `demucs`, `simulated`, `imported`, `mix`). */
+  engine?: string;
+  /** Message français lisible décrivant le repli éventuel. */
+  fallbackReason?: string;
+  /** Origine de l'instrumental joué en session. */
+  instrumentalSource?:
+    'sum-accompaniment' | 'no_vocals' | 'imported' | 'complementary-filter' | 'source';
+}
+
 /** Chanson prête à être enregistrée : partition + audio + paroles éventuelles. */
 export interface SongDraft {
   chart: Chart;
+  /** Audio de lecture : instrumental s'il est fourni, sinon le mix importé. */
   audio: Blob;
   audioFileName: string;
+  /** Stem voix isolé utilisé pour générer la partition et suivre les paroles (optionnel). */
+  vocal?: Blob;
+  vocalFileName?: string;
+  /** Stem instrumental utilisé pour la lecture en session (optionnel). */
+  instrumental?: Blob;
+  instrumentalFileName?: string;
+  /** Statut de séparation voix/instrumental, affiché honnêtement dans l'interface. */
+  separation?: SongSeparation;
   lrcText?: string;
   /**
    * Lignes de paroles déjà analysées et filtrées (par exemple un import SRT
@@ -147,6 +176,16 @@ export interface SongSummary {
   audioFileName: string;
   audioMimeType: string;
   audioSize: number;
+  /** Vrai si un stem voix isolé est stocké. */
+  hasVocal?: boolean;
+  /** Taille du stem voix stocké, en octets. */
+  vocalSize?: number;
+  /** Vrai si un stem instrumental distinct est stocké (lecture en session). */
+  hasInstrumental?: boolean;
+  /** Taille du stem instrumental stocké, en octets. */
+  instrumentalSize?: number;
+  /** Statut de séparation voix/instrumental. */
+  separation?: SongSeparation;
   createdAt: string;
   updatedAt: string;
 }
@@ -156,6 +195,13 @@ export interface SongPatch {
   chart?: Chart;
   audio?: Blob;
   audioFileName?: string;
+  /** `null` retire le stem voix ; `undefined` le conserve. */
+  vocal?: Blob | null;
+  vocalFileName?: string;
+  /** `null` retire le stem instrumental ; `undefined` le conserve. */
+  instrumental?: Blob | null;
+  instrumentalFileName?: string;
+  separation?: SongSeparation;
   lrcText?: string | null;
   lyricsLines?: LyricsLine[] | null;
 }

@@ -242,7 +242,23 @@ function SessionScreen({ controller }: SessionScreenProps) {
                   : 'Fichiers de démonstration'}
               </span>
             ) : null}
+            {song?.separation?.status === 'separated' ? (
+              <span className="pill pill--muted" data-testid="session-playback-stream">
+                {song.hasInstrumental || song.separation.instrumentalSource === 'imported'
+                  ? 'Lecture : instrumental'
+                  : 'Voix isolée, lecture instrumental'}
+              </span>
+            ) : song?.separation?.status === 'fallback' ? (
+              <span className="pill pill--muted" data-testid="session-playback-stream">
+                Repli explicite : mix
+              </span>
+            ) : null}
           </p>
+          {song?.separation?.status === 'fallback' && song.separation.fallbackReason ? (
+            <p className="panel__hint" data-testid="session-separation-fallback">
+              {song.separation.fallbackReason}
+            </p>
+          ) : null}
           {song?.alignment ? (
             <p className="panel__hint" data-testid="session-alignment-summary">
               Alignement syllabique : {formatAlignmentSummary(song.alignment)}
@@ -432,6 +448,9 @@ function SessionScreen({ controller }: SessionScreenProps) {
                   lyrics={snapshot.lyrics}
                   view={snapshot.lyricsView}
                   compact={compactLayout}
+                  alignment={snapshot.song?.alignment ?? snapshot.lyricsAlignment}
+                  controller={controller}
+                  reducedMotion={reducedMotion}
                 />
               </section>
               <section className="panel session-justesse-panel">

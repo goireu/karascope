@@ -36,7 +36,7 @@ import {
   type Preferences,
   type PreferencesListener,
 } from '../storage/preferences';
-import type { Alignment, LyricsLine, PitchPoint, TargetNote } from '../song/types';
+import type { Alignment, LyricsLine, PitchPoint, SongSeparation, TargetNote } from '../song/types';
 import {
   INITIAL_SESSION_STATE,
   reduceSessionState,
@@ -119,9 +119,17 @@ export interface SessionSnapshot {
     hasPitchCurve: boolean;
     /** Alignement syllabique optionnel chargé depuis la partition. */
     alignment?: Alignment;
+    /** Statut de séparation voix/instrumental (lecture réelle vs repli mix). */
+    separation?: SongSeparation;
+    /** Vrai si un stem voix isolé est stocké. */
+    hasVocal?: boolean;
+    /** Vrai si un stem instrumental distinct est stocké et joué. */
+    hasInstrumental?: boolean;
   } | null;
   notes: readonly TargetNote[];
   lyrics: readonly LyricsLine[];
+  /** Alignement syllabique effectif (partage ou chart) utilisé pour les paroles. */
+  lyricsAlignment?: Alignment;
   pitchCurve: readonly PitchPoint[];
   lyricsView: LyricsView;
   position: number;
@@ -361,6 +369,8 @@ export class SessionController {
 
   private state: SessionState = INITIAL_SESSION_STATE;
   private song: LoadedSessionSong | null = null;
+  /** Alignement syllabique chargé avec la partition (synchronisation des paroles). */
+  private alignment: Alignment | null = null;
   private notes: TargetNote[] = [];
   private originalNotes: TargetNote[] = [];
   private sortedNotes: TargetNote[] = [];
@@ -626,12 +636,19 @@ export class SessionController {
       snapshot.starting,
       snapshot.song?.id ?? '',
       snapshot.song?.source ?? '',
+      snapshot.song?.separation?.status ?? '',
+      snapshot.song?.hasVocal ? 'v' : '',
+      snapshot.song?.hasInstrumental ? 'i' : '',
       snapshot.countdown,
       snapshot.activeNoteIndex,
       snapshot.nextNoteIndex,
       snapshot.lyricsView.currentIndex,
       snapshot.lyricsView.nextIndex,
       snapshot.lyricsView.activeWordIndex,
+      snapshot.lyricsView.activeSyllableIndex,
+      snapshot.lyricsView.active,
+      snapshot.lyricsView.beforeFirstLine,
+      snapshot.lyricsView.afterLastLine,
       snapshot.octaveMode,
       snapshot.effectiveOctaveShift,
       snapshot.showOriginalPitchCurve,
@@ -693,7 +710,7 @@ export class SessionController {
       activation.activeIndex >= 0 ? (this.sortedNotes[activation.activeIndex] ?? null) : null;
     const nextNote =
       activation.nextIndex >= 0 ? (this.sortedNotes[activation.nextIndex] ?? null) : null;
-    const lyricsView = getLyricsView(this.lyrics, position);
+    const lyricsView = getLyricsView(this.lyrics, position, this.alignment ?? undefined);
     return {
       status: this.state.status,
       error: this.error,
@@ -710,10 +727,14 @@ export class SessionController {
             hasNotes: this.notes.length > 0,
             hasPitchCurve: this.pitchCurve.length > 0,
             ...(this.song.alignment ? { alignment: this.song.alignment } : {}),
+            ...(this.song.separation ? { separation: this.song.separation } : {}),
+            ...(this.song.vocal ? { hasVocal: true } : {}),
+            ...(this.song.instrumental ? { hasInstrumental: true } : {}),
           }
         : null,
       notes: this.notes,
       lyrics: this.lyrics,
+      ...(this.alignment ? { lyricsAlignment: this.alignment } : {}),
       pitchCurve: this.pitchCurve,
       lyricsView,
       position,
@@ -786,6 +807,7 @@ export class SessionController {
     this.error = null;
     this.microphoneError = null;
     this.song = null;
+    this.alignment = null;
     this.notes = [];
     this.originalNotes = [];
     this.sortedNotes = [];
@@ -815,6 +837,7 @@ export class SessionController {
       if (token !== this.loadToken) return;
 
       this.song = loaded;
+      this.alignment = loaded.alignment ?? loaded.chart.alignment ?? null;
       this.originalNotes = [...loaded.chart.notes];
       this.originalPitchCurve = [...(loaded.chart.pitchCurve ?? [])];
       this.applyTransposeView();

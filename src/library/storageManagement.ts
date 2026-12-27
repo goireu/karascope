@@ -45,6 +45,15 @@ function toCard(summary: SongSummary, isDemo: boolean): LibrarySongCard {
     updatedAt: summary.updatedAt,
   };
   if (summary.artist !== undefined) card.artist = summary.artist;
+  if (summary.hasVocal) {
+    card.hasVocal = true;
+    card.vocalSize = summary.vocalSize ?? 0;
+  }
+  if (summary.hasInstrumental) {
+    card.hasInstrumental = true;
+    card.instrumentalSize = summary.instrumentalSize ?? 0;
+  }
+  if (summary.separation !== undefined) card.separation = summary.separation;
   return card;
 }
 

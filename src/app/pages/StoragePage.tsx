@@ -43,12 +43,22 @@ function SongRow({
         <div className="storage-badges">
           {song.isDemo ? <span className="pill pill--demo">Démo</span> : null}
           <span className="pill pill--muted">Audio</span>
+          {song.hasVocal ? (
+            <span className="pill pill--muted" data-testid={`storage-vocal-${song.id}`}>
+              Voix isolée
+            </span>
+          ) : null}
+          {song.hasInstrumental ? (
+            <span className="pill pill--muted" data-testid={`storage-instrumental-${song.id}`}>
+              Instrumental
+            </span>
+          ) : null}
           {song.hasLrc ? <span className="pill pill--muted">LRC</span> : null}
           <span className="pill pill--muted">Partition</span>
         </div>
       </td>
       <td className="storage-size" data-testid={`storage-size-${song.id}`}>
-        {formatBytes(song.audioSize)}
+        {formatBytes(song.audioSize + (song.vocalSize ?? 0) + (song.instrumentalSize ?? 0))}
       </td>
       <td>
         <div className="storage-row-actions">
@@ -226,7 +236,10 @@ export function StoragePage({ storageFactory, storageManager }: StoragePageProps
   };
 
   const songs = data ? [data.demo, ...data.imported] : [];
-  const songsBytes = songs.reduce((total, song) => total + song.audioSize, 0);
+  const songsBytes = songs.reduce(
+    (total, song) => total + song.audioSize + (song.vocalSize ?? 0) + (song.instrumentalSize ?? 0),
+    0,
+  );
   const orphanBytes = (data?.orphans ?? []).reduce((total, orphan) => total + orphan.size, 0);
   const ratio = data?.usage.ratio ?? null;
   const nearFull = ratio !== null && ratio >= 0.9;

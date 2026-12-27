@@ -17,7 +17,7 @@ import {
 } from '../../import';
 import { formatBytes, sessionUrlForSong } from '../../library';
 import { openSongStorage, type SongStorage } from '../../storage';
-import type { Chart } from '../../song/types';
+import type { Chart, SongSeparation } from '../../song/types';
 import { Button, buttonClassName, Field } from '../../ui';
 import { formatTime } from '../session/format';
 import { formatAlignmentSummary } from '../../session/alignment';
@@ -68,6 +68,18 @@ export function ImportPage({ decodeAudio, storageFactory, generateChart }: Impor
   const [decoding, setDecoding] = useState(false);
   const audioToken = useRef(0);
 
+  // Stems optionnels (#81) : voix isolée pour la partition, instrumental distinct pour la lecture.
+  const [vocalFile, setVocalFile] = useState<File | null>(null);
+  const [vocalInfo, setVocalInfo] = useState<AudioFileInfo | null>(null);
+  const [vocalError, setVocalError] = useState<string | null>(null);
+  const [vocalDecoding, setVocalDecoding] = useState(false);
+  const vocalToken = useRef(0);
+  const [instrumentalFile, setInstrumentalFile] = useState<File | null>(null);
+  const [instrumentalInfo, setInstrumentalInfo] = useState<AudioFileInfo | null>(null);
+  const [instrumentalError, setInstrumentalError] = useState<string | null>(null);
+  const [instrumentalDecoding, setInstrumentalDecoding] = useState(false);
+  const instrumentalToken = useRef(0);
+
   const [title, setTitle] = useState('');
   const [artist, setArtist] = useState('');
   const [titleTouched, setTitleTouched] = useState(false);
@@ -109,6 +121,14 @@ export function ImportPage({ decodeAudio, storageFactory, generateChart }: Impor
     setAudioError(null);
     setAudioInfo(null);
     setAudioFile(file);
+    setVocalFile(null);
+    setVocalInfo(null);
+    setVocalError(null);
+    setInstrumentalFile(null);
+    setInstrumentalInfo(null);
+    setInstrumentalError(null);
+    vocalToken.current += 1;
+    instrumentalToken.current += 1;
     setLrcFile(null);
     setLrcImported(null);
     setLrcError(null);
@@ -132,6 +152,64 @@ export function ImportPage({ decodeAudio, storageFactory, generateChart }: Impor
       );
     } finally {
       if (token === audioToken.current) setDecoding(false);
+    }
+  };
+
+  const handleVocal = async (file: File | null) => {
+    const token = ++vocalToken.current;
+    resetGeneration();
+    setVocalError(null);
+    setVocalInfo(null);
+    setVocalFile(file);
+    setSaveError(null);
+    if (!file) {
+      setVocalDecoding(false);
+      return;
+    }
+    setVocalDecoding(true);
+    try {
+      const info = await decodeAudioFile(file, { decode: decodeAudio });
+      if (token !== vocalToken.current) return;
+      setVocalInfo(info);
+    } catch (caught) {
+      if (token !== vocalToken.current) return;
+      setVocalError(
+        errorText(
+          caught,
+          "Le stem voix n'a pas pu être décodé. Choisissez un fichier MP3, WAV ou OGG valide.",
+        ),
+      );
+    } finally {
+      if (token === vocalToken.current) setVocalDecoding(false);
+    }
+  };
+
+  const handleInstrumental = async (file: File | null) => {
+    const token = ++instrumentalToken.current;
+    resetGeneration();
+    setInstrumentalError(null);
+    setInstrumentalInfo(null);
+    setInstrumentalFile(file);
+    setSaveError(null);
+    if (!file) {
+      setInstrumentalDecoding(false);
+      return;
+    }
+    setInstrumentalDecoding(true);
+    try {
+      const info = await decodeAudioFile(file, { decode: decodeAudio });
+      if (token !== instrumentalToken.current) return;
+      setInstrumentalInfo(info);
+    } catch (caught) {
+      if (token !== instrumentalToken.current) return;
+      setInstrumentalError(
+        errorText(
+          caught,
+          "Le stem instrumental n'a pas pu être décodé. Choisissez un fichier MP3, WAV ou OGG valide.",
+        ),
+      );
+    } finally {
+      if (token === instrumentalToken.current) setInstrumentalDecoding(false);
     }
   };
 
@@ -186,6 +264,9 @@ export function ImportPage({ decodeAudio, storageFactory, generateChart }: Impor
       },
     });
     const generator: ChartGenerator = generateChart ?? generateChartFromAudio;
+    // #81 : la partition est générée depuis le PCM du stem voix isolé quand il est
+    // fourni ; sinon le mix est utilisé avec un repli explicite (statut visible).
+    const chartSource = vocalInfo ?? audioInfo;
     try {
       const generated = await generator(
         {
@@ -193,9 +274,9 @@ export function ImportPage({ decodeAudio, storageFactory, generateChart }: Impor
           title: title.trim(),
           ...(artist.trim().length > 0 ? { artist: artist.trim() } : {}),
           audio: {
-            samples: audioInfo.samples ?? new Float32Array(0),
-            sampleRate: audioInfo.sampleRate ?? 0,
-            duration: audioInfo.duration,
+            samples: chartSource.samples ?? new Float32Array(0),
+            sampleRate: chartSource.sampleRate ?? 0,
+            duration: chartSource.duration,
           },
           lyrics: lrcImported.parsed.lines,
         },
@@ -239,13 +320,30 @@ export function ImportPage({ decodeAudio, storageFactory, generateChart }: Impor
 
   const canContinueAudio = Boolean(audioInfo) && !decoding && !audioError;
   const isGenerating = generation.status === 'running';
+  const stemsBusy =
+    vocalDecoding || instrumentalDecoding || Boolean(vocalError) || Boolean(instrumentalError);
   const canGenerate =
     Boolean(audioInfo) &&
     Boolean(lrcImported) &&
     title.trim().length > 0 &&
     !lrcError &&
     !audioError &&
+    !stemsBusy &&
     !isGenerating;
+
+  /** Statut de séparation honnête : réel si stem voix fourni, sinon repli explicite. */
+  const separationStatus: SongSeparation = vocalInfo
+    ? {
+        status: 'separated',
+        engine: 'imported',
+        instrumentalSource: instrumentalInfo ? 'imported' : 'source',
+      }
+    : {
+        status: 'fallback',
+        engine: 'mix',
+        fallbackReason:
+          'Aucun stem voix isolé fourni : la partition est générée depuis le mix (aucune séparation neuronale effectuée).',
+      };
 
   const handleSave = async () => {
     if (!audioFile || !audioInfo || !lrcImported || !generatedChart) return;
@@ -257,10 +355,18 @@ export function ImportPage({ decodeAudio, storageFactory, generateChart }: Impor
       validateLyricsDuration(lrcImported.parsed, finalChart.duration, lrcImported.format);
       const factory = storageFactory ?? (() => openSongStorage());
       storage = await factory();
+      // Un stem instrumental distinct fourni (#81) devient l'audio principal de
+      // lecture ; sinon l'audio principal déposé (instrumental ou mix) est joué.
+      const playbackAudio = instrumentalFile ?? audioFile;
       await storage.createSong({
         chart: finalChart,
-        audio: audioFile,
-        audioFileName: audioFile.name,
+        audio: playbackAudio,
+        audioFileName: playbackAudio.name,
+        ...(vocalFile ? { vocal: vocalFile, vocalFileName: vocalFile.name } : {}),
+        ...(instrumentalFile
+          ? { instrumental: instrumentalFile, instrumentalFileName: instrumentalFile.name }
+          : {}),
+        separation: separationStatus,
         lrcText: lrcImported.text,
         ...(lrcImported.format === 'srt' ? { lyricsLines: lrcImported.parsed.lines } : {}),
       });
@@ -348,7 +454,7 @@ export function ImportPage({ decodeAudio, storageFactory, generateChart }: Impor
               onFile={(file) => void handleAudio(file)}
               error={audioError}
               testId="import-audio-dropzone"
-              hint="Le fichier est décodé localement pour confirmer son format, sa durée réelle et analyser la mélodie."
+              hint="Le fichier est décodé localement pour confirmer son format, sa durée réelle et analyser la mélodie. Pour une séparation voix/instrumental, déposez ici l’instrumental (ou le mix) et ajoutez le stem voix à l’étape suivante."
             />
             {decoding ? (
               <p role="status" data-testid="import-audio-decoding">
@@ -386,11 +492,100 @@ export function ImportPage({ decodeAudio, storageFactory, generateChart }: Impor
               />
             </div>
 
+            <fieldset className="import-stems" data-testid="import-stems">
+              <legend>Séparation voix / instrumental (optionnel, local)</legend>
+              <p className="panel__hint" data-testid="import-stems-hint">
+                Pour une partition fidèle, déposez les deux stems produits sur cet appareil par
+                l’outil local <code>tools/chart separate</code> (Demucs avec poids locaux, ou repli
+                explicite) : le stem voix sert à générer la partition et à suivre les paroles, le
+                fichier audio principal (instrumental) est joué en session. Sans stem voix, la
+                partition est générée depuis le mix avec un repli explicite — aucune séparation
+                neuronale n’est prétendue. Aucun modèle n’est téléchargé ni embarqué dans le
+                navigateur.
+              </p>
+              <div className="import-grid">
+                <FileDropzone
+                  id="import-vocal"
+                  label="Stem voix isolé (optionnel)"
+                  description="Fichier vocal.wav produit par la séparation, ou voix a cappella."
+                  accept=".mp3,.wav,.ogg,audio/mpeg,audio/wav,audio/ogg"
+                  file={vocalFile}
+                  onFile={(file) => void handleVocal(file)}
+                  error={vocalError}
+                  testId="import-vocal-dropzone"
+                  disabled={isGenerating}
+                  hint="Décodé localement : ses échantillons PCM alimentent la partition (courbe F0) et l’alignement des paroles."
+                />
+                <FileDropzone
+                  id="import-instrumental"
+                  label="Stem instrumental distinct (optionnel)"
+                  description="Fichier instrumental.wav à jouer en session s’il diffère de l’audio principal."
+                  accept=".mp3,.wav,.ogg,audio/mpeg,audio/wav,audio/ogg"
+                  file={instrumentalFile}
+                  onFile={(file) => void handleInstrumental(file)}
+                  error={instrumentalError}
+                  testId="import-instrumental-dropzone"
+                  disabled={isGenerating}
+                  hint="Stocké séparément pour la lecture en session ; sans lui, l’audio principal est joué."
+                />
+              </div>
+              {vocalDecoding || instrumentalDecoding ? (
+                <p role="status" data-testid="import-stems-decoding">
+                  Décodage et vérification des stems…
+                </p>
+              ) : null}
+              {vocalInfo ? (
+                <div
+                  className="callout callout--success"
+                  role="status"
+                  data-testid="import-vocal-ok"
+                >
+                  Stem voix valide : <strong>{vocalInfo.name}</strong>, durée{' '}
+                  <strong>{formatTime(vocalInfo.duration)}</strong>, {formatBytes(vocalInfo.size)}.
+                </div>
+              ) : null}
+              {instrumentalInfo ? (
+                <div
+                  className="callout callout--success"
+                  role="status"
+                  data-testid="import-instrumental-ok"
+                >
+                  Stem instrumental valide : <strong>{instrumentalInfo.name}</strong>, durée{' '}
+                  <strong>{formatTime(instrumentalInfo.duration)}</strong>,{' '}
+                  {formatBytes(instrumentalInfo.size)}.
+                </div>
+              ) : null}
+              <div
+                className={`callout ${separationStatus.status === 'separated' ? 'callout--success' : 'callout--info'}`}
+                role="status"
+                data-testid="import-separation-status"
+                data-separation-status={separationStatus.status}
+              >
+                {separationStatus.status === 'separated' ? (
+                  <p>
+                    <strong>Séparation réelle fournie.</strong> Partition depuis le stem voix,
+                    lecture en session depuis{' '}
+                    {instrumentalInfo
+                      ? 'le stem instrumental fourni'
+                      : 'l’audio principal (instrumental ou mix)'}
+                    . La voix isolée n’est jamais jouée en lecture normale.
+                  </p>
+                ) : (
+                  <p>
+                    <strong>Repli explicite sur le mix.</strong> Aucun stem voix isolé fourni : la
+                    partition sera générée depuis l’audio principal et la voix d’origine sera
+                    entendue en session (pas de séparation neuronale).
+                  </p>
+                )}
+              </div>
+            </fieldset>
+
             <div className="callout callout--info" role="note" data-testid="import-generation-note">
               <p>
-                La partition (notes cibles) est générée automatiquement à partir de l’audio, dans ce
-                navigateur : aucun serveur, aucun envoi de fichier et aucun modèle externe. Le
-                résultat reste approximatif si la voix est mixée avec un accompagnement.
+                La partition (notes cibles) est générée automatiquement à partir du{' '}
+                {vocalInfo ? 'stem voix isolé' : 'mix'}, dans ce navigateur : aucun serveur, aucun
+                envoi de fichier et aucun modèle externe. Le résultat reste approximatif si la voix
+                est mixée avec un accompagnement.
               </p>
             </div>
 
@@ -550,11 +745,30 @@ export function ImportPage({ decodeAudio, storageFactory, generateChart }: Impor
                 </dd>
               </div>
               <div>
-                <dt>Audio</dt>
+                <dt>Audio (lecture)</dt>
                 <dd data-testid="summary-audio">
-                  {audioInfo.name} — {formatBytes(audioInfo.size)}
+                  {instrumentalInfo
+                    ? `${instrumentalInfo.name} — ${formatBytes(instrumentalInfo.size)}`
+                    : `${audioInfo.name} — ${formatBytes(audioInfo.size)}`}
                 </dd>
               </div>
+              <div>
+                <dt>Séparation voix / instrumental</dt>
+                <dd
+                  data-testid="summary-separation"
+                  data-separation-status={separationStatus.status}
+                >
+                  {separationStatus.status === 'separated'
+                    ? `Réelle — voix ${vocalInfo?.name ?? '—'}${instrumentalInfo ? `, instrumental ${instrumentalInfo.name}` : ''}`
+                    : 'Repli explicite sur le mix (aucun stem voix fourni)'}
+                </dd>
+              </div>
+              {vocalInfo ? (
+                <div>
+                  <dt>Source de la partition</dt>
+                  <dd data-testid="summary-chart-source">Stem voix isolé {vocalInfo.name}</dd>
+                </div>
+              ) : null}
               <div>
                 <dt>Partition</dt>
                 <dd data-testid="summary-chart">Générée automatiquement dans le navigateur</dd>
@@ -634,7 +848,7 @@ export function ImportPage({ decodeAudio, storageFactory, generateChart }: Impor
           {step === 3 ? (
             <Button
               onClick={() => void handleSave()}
-              disabled={saving || !audioFile || !generatedChart || !lrcImported}
+              disabled={saving || !audioFile || !generatedChart || !lrcImported || stemsBusy}
               data-testid="import-save"
             >
               {saving ? 'Enregistrement…' : 'Enregistrer la chanson'}

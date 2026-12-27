@@ -1,4 +1,12 @@
-import type { Chart, LyricsLine, Song, SongDraft, SongPatch, SongSummary } from '../song/types';
+import type {
+  Chart,
+  LyricsLine,
+  Song,
+  SongDraft,
+  SongPatch,
+  SongSeparation,
+  SongSummary,
+} from '../song/types';
 import { assertValidChart, ChartValidationError } from '../song/validation';
 import {
   InvalidSongDataError,
@@ -14,8 +22,11 @@ import {
 } from './errors';
 
 export const DATABASE_NAME = 'karascope';
-/** Version 2 : séparation des fichiers volumineux (audio) dans leur propre store. */
-export const DATABASE_VERSION = 2;
+/**
+ * Version 3 : streams voix et instrumental optionnels dans `songFiles`
+ * (rétrocompatible v2 : un enregistrement sans stems reste un mix de lecture).
+ */
+export const DATABASE_VERSION = 3;
 export const SONGS_STORE = 'songs';
 export const SONG_FILES_STORE = 'songFiles';
 
@@ -27,13 +38,28 @@ interface StoredSong {
   audioFileName: string;
   audioMimeType: string;
   audioSize: number;
+  /** Stem voix isolé (partition/paroles) : taille, type et nom de fichier. */
+  vocalFileName?: string;
+  vocalMimeType?: string;
+  vocalSize?: number;
+  /** Stem instrumental (lecture en session) : taille et nom de fichier. */
+  instrumentalFileName?: string;
+  instrumentalMimeType?: string;
+  instrumentalSize?: number;
+  /** Statut de séparation voix/instrumental. */
+  separation?: SongSeparation;
   createdAt: string;
   updatedAt: string;
 }
 
 interface StoredSongFile {
   songId: string;
+  /** Audio de lecture (instrumental si présent, sinon mix importé). */
   audio: Blob;
+  /** Stem voix isolé optionnel. */
+  vocal?: Blob;
+  /** Stem instrumental optionnel. */
+  instrumental?: Blob;
 }
 
 /** Ancien schéma (version 1) : le Blob audio et les paroles vivaient dans l'enregistrement chanson. */
@@ -151,6 +177,9 @@ function upgradeDatabase(
     return;
   }
 
+  // v2 → v3 : simple ajout de champs optionnels au sein des enregistrements
+  // existants (rétrocompatible, aucune réécriture requise). v1 → v3 passe par
+  // la migration v1 → v2 ci-dessus, les champs optionnels restant absents.
   if (oldVersion > DATABASE_VERSION) {
     throw new KarascopeStorageError(
       'STORAGE_UNAVAILABLE',
@@ -252,23 +281,53 @@ function runTransaction<T>(
   });
 }
 
-function buildSong(record: StoredSong, audio: Blob, chart: Chart): Song {
+function buildSong(record: StoredSong, file: StoredSongFile, chart: Chart): Song {
   const song: Song = {
     id: record.id,
     title: chart.title,
     duration: chart.duration,
     chart,
-    audio,
+    audio: file.audio,
     audioFileName: record.audioFileName,
-    audioMimeType: audio.type || 'application/octet-stream',
-    audioSize: audio.size,
+    audioMimeType: file.audio.type || 'application/octet-stream',
+    audioSize: file.audio.size,
     createdAt: record.createdAt,
     updatedAt: record.updatedAt,
   };
   if (chart.artist !== undefined) song.artist = chart.artist;
   if (record.lrcText !== undefined) song.lrcText = record.lrcText;
   if (record.lyricsLines !== undefined) song.lyricsLines = record.lyricsLines;
+  if (file.vocal instanceof Blob) {
+    song.vocal = file.vocal;
+    if (record.vocalFileName !== undefined) song.vocalFileName = record.vocalFileName;
+  }
+  if (file.instrumental instanceof Blob) {
+    song.instrumental = file.instrumental;
+    if (record.instrumentalFileName !== undefined)
+      song.instrumentalFileName = record.instrumentalFileName;
+  }
+  if (record.separation !== undefined) song.separation = record.separation;
   return song;
+}
+
+function normalizeStemFileName(fileName: string, label: string): string {
+  const trimmed = fileName.trim();
+  if (trimmed.length === 0) {
+    throw new InvalidSongDataError(`Le nom du fichier ${label} ne doit pas être vide.`);
+  }
+  return trimmed;
+}
+
+function buildFileRecord(
+  songId: string,
+  audio: Blob,
+  vocal: Blob | undefined,
+  instrumental: Blob | undefined,
+): StoredSongFile {
+  const record: StoredSongFile = { songId, audio };
+  if (vocal !== undefined) record.vocal = vocal;
+  if (instrumental !== undefined) record.instrumental = instrumental;
+  return record;
 }
 
 function normalizeAudioFileName(fileName: string): string {
@@ -305,7 +364,7 @@ async function readSong(db: IDBDatabase, id: string): Promise<Song> {
       }
       throw error;
     }
-    return buildSong(record, file.audio, chart);
+    return buildSong(record, file, chart);
   });
 }
 
@@ -340,7 +399,26 @@ export async function openSongStorage(options: SongStorageOptions = {}): Promise
       if (!(draft.audio instanceof Blob)) {
         throw new InvalidSongDataError('Le fichier audio de la chanson doit être un objet Blob.');
       }
+      if (draft.vocal !== undefined && !(draft.vocal instanceof Blob)) {
+        throw new InvalidSongDataError('Le stem voix de la chanson doit être un objet Blob.');
+      }
+      if (draft.instrumental !== undefined && !(draft.instrumental instanceof Blob)) {
+        throw new InvalidSongDataError(
+          'Le stem instrumental de la chanson doit être un objet Blob.',
+        );
+      }
       const audioFileName = normalizeAudioFileName(draft.audioFileName);
+      const vocalFileName =
+        draft.vocal !== undefined
+          ? normalizeStemFileName(draft.vocalFileName ?? `${chart.id}.vocal`, 'du stem voix')
+          : undefined;
+      const instrumentalFileName =
+        draft.instrumental !== undefined
+          ? normalizeStemFileName(
+              draft.instrumentalFileName ?? `${chart.id}.instrumental`,
+              'du stem instrumental',
+            )
+          : undefined;
       const timestamp = now().toISOString();
       const record: StoredSong = {
         id: chart.id,
@@ -351,6 +429,17 @@ export async function openSongStorage(options: SongStorageOptions = {}): Promise
         createdAt: timestamp,
         updatedAt: timestamp,
       };
+      if (draft.vocal !== undefined) {
+        record.vocalFileName = vocalFileName;
+        record.vocalMimeType = draft.vocal.type || 'application/octet-stream';
+        record.vocalSize = draft.vocal.size;
+      }
+      if (draft.instrumental !== undefined) {
+        record.instrumentalFileName = instrumentalFileName;
+        record.instrumentalMimeType = draft.instrumental.type || 'application/octet-stream';
+        record.instrumentalSize = draft.instrumental.size;
+      }
+      if (draft.separation !== undefined) record.separation = draft.separation;
       if (draft.lrcText !== undefined) record.lrcText = draft.lrcText;
       if (draft.lyricsLines !== undefined) record.lyricsLines = draft.lyricsLines;
 
@@ -363,10 +452,14 @@ export async function openSongStorage(options: SongStorageOptions = {}): Promise
             const songs = transaction.objectStore(SONGS_STORE);
             const files = transaction.objectStore(SONG_FILES_STORE);
             await requestToPromise(songs.add(record));
-            await requestToPromise(
-              files.add({ songId: chart.id, audio: draft.audio } satisfies StoredSongFile),
+            const fileRecord = buildFileRecord(
+              chart.id,
+              draft.audio,
+              draft.vocal,
+              draft.instrumental,
             );
-            return buildSong(record, draft.audio, chart);
+            await requestToPromise(files.add(fileRecord));
+            return buildSong(record, fileRecord, chart);
           },
         );
       } catch (error) {
@@ -408,6 +501,15 @@ export async function openSongStorage(options: SongStorageOptions = {}): Promise
               updatedAt: record.updatedAt,
             };
             if (record.chart.artist !== undefined) summary.artist = record.chart.artist;
+            if (record.vocalSize !== undefined && record.vocalSize > 0) {
+              summary.hasVocal = true;
+              summary.vocalSize = record.vocalSize;
+            }
+            if (record.instrumentalSize !== undefined && record.instrumentalSize > 0) {
+              summary.hasInstrumental = true;
+              summary.instrumentalSize = record.instrumentalSize;
+            }
+            if (record.separation !== undefined) summary.separation = record.separation;
             return summary;
           })
           .sort(
@@ -437,6 +539,26 @@ export async function openSongStorage(options: SongStorageOptions = {}): Promise
       if (patch.audio !== undefined && !(patch.audio instanceof Blob)) {
         throw new InvalidSongDataError('Le fichier audio de la chanson doit être un objet Blob.');
       }
+      if (patch.vocal !== undefined && patch.vocal !== null && !(patch.vocal instanceof Blob)) {
+        throw new InvalidSongDataError('Le stem voix de la chanson doit être un objet Blob.');
+      }
+      if (
+        patch.instrumental !== undefined &&
+        patch.instrumental !== null &&
+        !(patch.instrumental instanceof Blob)
+      ) {
+        throw new InvalidSongDataError(
+          'Le stem instrumental de la chanson doit être un objet Blob.',
+        );
+      }
+      const requestedVocalFileName =
+        patch.vocalFileName !== undefined
+          ? normalizeStemFileName(patch.vocalFileName, 'du stem voix')
+          : undefined;
+      const requestedInstrumentalFileName =
+        patch.instrumentalFileName !== undefined
+          ? normalizeStemFileName(patch.instrumentalFileName, 'du stem instrumental')
+          : undefined;
 
       try {
         return await runTransaction(
@@ -472,6 +594,18 @@ export async function openSongStorage(options: SongStorageOptions = {}): Promise
               }
             }
             const nextAudio = patch.audio ?? file.audio;
+            const nextVocal =
+              patch.vocal === null
+                ? undefined
+                : patch.vocal !== undefined
+                  ? patch.vocal
+                  : file.vocal;
+            const nextInstrumental =
+              patch.instrumental === null
+                ? undefined
+                : patch.instrumental !== undefined
+                  ? patch.instrumental
+                  : file.instrumental;
             const updated: StoredSong = {
               id: record.id,
               chart: nextChart,
@@ -481,6 +615,25 @@ export async function openSongStorage(options: SongStorageOptions = {}): Promise
               createdAt: record.createdAt,
               updatedAt: now().toISOString(),
             };
+            if (nextVocal instanceof Blob) {
+              updated.vocalFileName =
+                requestedVocalFileName ?? record.vocalFileName ?? `${id}.vocal`;
+              updated.vocalMimeType = nextVocal.type || 'application/octet-stream';
+              updated.vocalSize = nextVocal.size;
+            }
+            if (nextInstrumental instanceof Blob) {
+              updated.instrumentalFileName =
+                requestedInstrumentalFileName ??
+                record.instrumentalFileName ??
+                `${id}.instrumental`;
+              updated.instrumentalMimeType = nextInstrumental.type || 'application/octet-stream';
+              updated.instrumentalSize = nextInstrumental.size;
+            }
+            if (patch.separation !== undefined) {
+              updated.separation = patch.separation;
+            } else if (record.separation !== undefined) {
+              updated.separation = record.separation;
+            }
             const nextLrcText =
               patch.lrcText === null
                 ? undefined
@@ -499,12 +652,16 @@ export async function openSongStorage(options: SongStorageOptions = {}): Promise
             if (nextLyricsLines !== undefined) updated.lyricsLines = nextLyricsLines;
 
             await requestToPromise(songs.put(updated));
-            if (patch.audio !== undefined) {
-              await requestToPromise(
-                files.put({ songId: id, audio: nextAudio } satisfies StoredSongFile),
-              );
+            if (
+              patch.audio !== undefined ||
+              patch.vocal !== undefined ||
+              patch.instrumental !== undefined
+            ) {
+              const fileRecord = buildFileRecord(id, nextAudio, nextVocal, nextInstrumental);
+              await requestToPromise(files.put(fileRecord));
             }
-            return buildSong(updated, nextAudio, nextChart);
+            const nextFile = buildFileRecord(id, nextAudio, nextVocal, nextInstrumental);
+            return buildSong(updated, nextFile, nextChart);
           },
         );
       } catch (error) {
@@ -557,13 +714,17 @@ export async function openSongStorage(options: SongStorageOptions = {}): Promise
             return fileRecords
               .filter((file) => !songIds.has(file.songId))
               .map((file): OrphanSongFile => {
+                const blobs = [file.audio, file.vocal, file.instrumental].filter(
+                  (blob): blob is Blob => blob instanceof Blob,
+                );
                 const audio = file.audio as Blob | undefined;
+                const size = blobs.reduce(
+                  (total, blob) => total + (Number.isFinite(blob.size) ? blob.size : 0),
+                  0,
+                );
                 return {
                   songId: file.songId,
-                  size:
-                    audio && typeof audio.size === 'number' && Number.isFinite(audio.size)
-                      ? audio.size
-                      : 0,
+                  size,
                   mimeType:
                     audio && typeof audio.type === 'string' && audio.type.length > 0
                       ? audio.type

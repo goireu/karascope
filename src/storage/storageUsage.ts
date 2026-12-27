@@ -45,11 +45,22 @@ function defaultStorageManager(): StorageManagerLike | null {
   return null;
 }
 
-/** Calcule la somme des tailles audio déclarées par les résumés de chansons. */
-export function localFilesBytes(songs: readonly { audioSize: number }[], extraBytes = 0): number {
+/** Tailles additionnelles (stems voix/instrumental) déclarées par un résumé. */
+export interface SizedStems {
+  vocalSize?: number;
+  instrumentalSize?: number;
+}
+
+/** Calcule la somme des tailles audio (mix + stems voix/instrumental) des chansons. */
+export function localFilesBytes(
+  songs: readonly ({ audioSize: number } & SizedStems)[],
+  extraBytes = 0,
+): number {
   let total = 0;
   for (const song of songs) {
     if (finiteNonNegative(song.audioSize)) total += song.audioSize;
+    if (finiteNonNegative(song.vocalSize)) total += song.vocalSize;
+    if (finiteNonNegative(song.instrumentalSize)) total += song.instrumentalSize;
   }
   if (finiteNonNegative(extraBytes)) total += extraBytes;
   return total;
@@ -61,7 +72,7 @@ export function localFilesBytes(songs: readonly { audioSize: number }[], extraBy
  * Ne lève jamais d'exception.
  */
 export async function measureStorageUsage(
-  songs: readonly { audioSize: number }[],
+  songs: readonly ({ audioSize: number } & SizedStems)[],
   options: StorageUsageOptions = {},
 ): Promise<StorageUsage> {
   const localBytes = localFilesBytes(songs, options.extraBytes ?? 0);

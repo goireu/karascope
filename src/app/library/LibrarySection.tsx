@@ -48,6 +48,21 @@ function SongCard({
           {song.isDemo ? 'Démo épinglée' : 'Chanson importée'}
         </span>
         {song.hasLrc ? <span className="pill pill--muted">LRC</span> : null}
+        {song.hasVocal ? (
+          <span className="pill pill--muted" data-testid={`library-vocal-${song.id}`}>
+            Voix isolée
+          </span>
+        ) : null}
+        {song.hasInstrumental ? (
+          <span className="pill pill--muted" data-testid={`library-instrumental-${song.id}`}>
+            Instrumental
+          </span>
+        ) : null}
+        {song.separation?.status === 'fallback' ? (
+          <span className="pill pill--muted" data-testid={`library-fallback-${song.id}`}>
+            Repli mix
+          </span>
+        ) : null}
       </div>
       <div className="song-card__body">
         <h3 id={titleId} className="song-card__title">
@@ -62,7 +77,9 @@ function SongCard({
           {!song.isDemo ? (
             <div>
               <dt>Taille</dt>
-              <dd>{song.audioSize > 0 ? formatBytes(song.audioSize) : '—'}</dd>
+              <dd>
+                {formatBytes(song.audioSize + (song.vocalSize ?? 0) + (song.instrumentalSize ?? 0))}
+              </dd>
             </div>
           ) : null}
         </dl>

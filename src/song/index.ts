@@ -10,7 +10,9 @@ export type {
   Song,
   SongDraft,
   SongPatch,
+  SongSeparation,
   SongSummary,
+  SeparationStatus,
   TargetNote,
 } from './types';
 export {

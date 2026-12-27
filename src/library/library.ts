@@ -7,6 +7,7 @@ import {
   isDemoSongId,
 } from '../song/demo';
 import { openSongStorage, type SongStorage } from '../storage';
+import type { SongSeparation } from '../song/types';
 import {
   measureStorageUsage,
   type StorageManagerLike,
@@ -22,6 +23,14 @@ export interface LibrarySongCard {
   hasLrc: boolean;
   audioFileName: string;
   audioSize: number;
+  /** Vrai si un stem voix isolé est stocké (partition/paroles). */
+  hasVocal?: boolean;
+  vocalSize?: number;
+  /** Vrai si un stem instrumental distinct est stocké (lecture en session). */
+  hasInstrumental?: boolean;
+  instrumentalSize?: number;
+  /** Statut de séparation voix/instrumental. */
+  separation?: SongSeparation;
   createdAt?: string;
   updatedAt?: string;
 }
@@ -57,6 +66,7 @@ export function demoLibraryCard(): LibrarySongCard {
     hasLrc: true,
     audioFileName: DEMO_SONG_FILE_NAME,
     audioSize: 0,
+    separation: { status: 'mix' },
   };
 }
 
@@ -86,10 +96,17 @@ export async function loadLibrary(options: LibraryOptions = {}): Promise<Library
           hasLrc: demoSummary.hasLrc,
           audioFileName: demoSummary.audioFileName,
           audioSize: demoSummary.audioSize,
+          ...(demoSummary.hasVocal
+            ? { hasVocal: true, vocalSize: demoSummary.vocalSize ?? 0 }
+            : {}),
+          ...(demoSummary.hasInstrumental
+            ? { hasInstrumental: true, instrumentalSize: demoSummary.instrumentalSize ?? 0 }
+            : {}),
+          ...(demoSummary.separation ? { separation: demoSummary.separation } : {}),
           createdAt: demoSummary.createdAt,
           updatedAt: demoSummary.updatedAt,
         }
-      : demoLibraryCard();
+      : { ...demoLibraryCard(), separation: { status: 'mix' } };
     const imported = summaries
       .filter((song) => !isDemoSongId(song.id))
       .map((song): LibrarySongCard => ({
@@ -101,6 +118,11 @@ export async function loadLibrary(options: LibraryOptions = {}): Promise<Library
         hasLrc: song.hasLrc,
         audioFileName: song.audioFileName,
         audioSize: song.audioSize,
+        ...(song.hasVocal ? { hasVocal: true, vocalSize: song.vocalSize ?? 0 } : {}),
+        ...(song.hasInstrumental
+          ? { hasInstrumental: true, instrumentalSize: song.instrumentalSize ?? 0 }
+          : {}),
+        ...(song.separation ? { separation: song.separation } : {}),
         createdAt: song.createdAt,
         updatedAt: song.updatedAt,
       }))
