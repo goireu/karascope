@@ -435,3 +435,15 @@ génération depuis un audio et son LRC enrichi avec affichage du résumé en se
   annotation manuelle, qualité perçue sur voix humaine, navigateurs autres que Chromium
   headless/Playwright et appareils physiques. Les tests utilisent le backend déterministe, le faux
   backend injecté et le corpus synthétique local, sans réseau.
+
+## 6. Synchronisation des paroles sur la lecture et deux flux (#81, #82)
+
+La session Karascope joue l’**instrumental** (stem instrumental fourni ou audio principal issu de
+`extract separate`), jamais le stem voix ; la partition et les paroles alignées sont générées à
+l’import depuis le **PCM du stem voix** quand il est fourni, sinon depuis le mix avec un repli
+explicite affiché. Le suivi des paroles utilise la position réelle du transport : bornes de fin de
+ligne (`end`/dernier mot), silence entre lignes sans ligne active, rien d’actif après la dernière
+ligne, mots horodatés LRC enrichi et syllabes alignées avec mélismes (`aria-current`, bordure,
+soulignement, badge « Maintenant », barre de progression mise à jour sans re-render React,
+défilement respectant `prefers-reduced-motion`). Détails, parcours et limites dans
+[`docs/separation-lyrics.md`](separation-lyrics.md).

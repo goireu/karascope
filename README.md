@@ -11,9 +11,10 @@ Version **1.0.0** — voir [`CHANGELOG.md`](CHANGELOG.md).
 - **Chanter juste en voyant sa voix** : un couloir de hauteur affiche la mélodie cible, la trace
   de votre voix en temps réel et, en option, la courbe F0 d’origine en pointillés.
 - **Paroles synchronisées** : LRC standard ou enrichi (mot par mot) ou sous-titres **SRT**, avec
-  mise en évidence du mot actif et filtrage automatique (texte et ponctuation uniquement : emojis,
-  symboles décoratifs et balises de style retirés). En vue mobile compacte, une seule ligne de
-  paroles reste lisible.
+  mise en évidence accessible de la ligne, du mot et de la syllabe alignée actifs (repères non
+  colorés, `aria-current`, progression sans re-render) et filtrage automatique (texte et
+  ponctuation uniquement : emojis, symboles décoratifs et balises de style retirés). En vue mobile
+  compacte, une seule ligne de paroles reste lisible.
 - **Justesse en direct** : note française, octave, cents et état de justesse (juste, trop bas,
   trop haut, mauvaise note, silence, attente) avec des repères non colorés.
 - **Score, combo et bilan** : score local par phrase et global (barème documenté), combo avec
@@ -30,7 +31,10 @@ Version **1.0.0** — voir [`CHANGELOG.md`](CHANGELOG.md).
   résultat depuis l’appareil, puis effacez-le après confirmation.
 - **Import local simplifié** : audio MP3/WAV/OGG (50 Mo max) et sous-titres **LRC ou SRT**
   obligatoires (2 Mo max), filtrage texte/ponctuation, puis génération automatique de la partition
-  dans le navigateur.
+  dans le navigateur. Stems **voix isolée** (génère la partition et les paroles alignées) et
+  **instrumental** (joué en session) optionnels ; sans stem voix, un repli explicite sur le mix est
+  affiché. Les vrais stems Demucs s’obtiennent hors navigateur avec `tools/chart/extract.py
+separate` (poids locaux explicites).
 - **Réglages par appareil** : micro, volume, sensibilité, latence, tolérance de justesse,
   comparaison d’octave, courbe d’origine, affichage du score et du résumé, contraste et mouvement
   réduit.
@@ -380,6 +384,7 @@ public/      icônes PWA, manifeste, démo « Au clair de la lune »
 - [`docs/chart-format.md`](docs/chart-format.md) — format `chart.json`, LRC et SRT, exemples et erreurs.
 - [`docs/import-srt-filtrage.md`](docs/import-srt-filtrage.md) — import SRT, détection LRC/SRT, validation et règles exactes de filtrage des paroles (texte et ponctuation uniquement).
 - [`docs/import-generation-locale.md`](docs/import-generation-locale.md) — import simplifié audio + sous-titres, architecture de la génération dans le navigateur, erreurs, tests et limites.
+- [`docs/separation-lyrics.md`](docs/separation-lyrics.md) — séparation voix/instrumental (#81), modèle à deux flux, stem instrumental joué en session, `extract separate` avec poids Demucs locaux explicites et paroles synchronisées accessibles sur la position réelle (#82).
 - [`docs/test-matrix-v1.md`](docs/test-matrix-v1.md) — matrice de tests manuels, protocole
   d’alignement et checklist de publication v1.0.
 - [`docs/publication-v1.md`](docs/publication-v1.md) — build statique, base, hébergement, HTTPS,

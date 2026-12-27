@@ -91,6 +91,16 @@ s’affiche et que l’annulation réponde sans bloquer l’interface.
 - `npm run verify:release` refuse toujours code Python, modèles/poids, `.onnx` et `.wasm` dans
   `dist/`. Aucune requête réseau n’est émise pendant l’import ou la génération.
 
+## Séparation voix/instrumental et paroles (#81, #82)
+
+L’étape Import accepte deux stems optionnels : **voix isolée** (source de la partition et des
+paroles alignées) et **instrumental distinct** (joué en session à la place du mix). Sans stem voix,
+le statut affiché est un **repli explicite sur le mix**, jamais une fausse mention d’IA. La
+génération de la partition ne lit jamais l’accompagnement lorsqu’un stem voix est fourni. Les
+stems Demucs réels s’obtiennent hors navigateur avec `python3 tools/chart/extract.py separate`
+(poids locaux explicites, aucun téléchargement ni réseau) puis s’importent comme audio
+principal/instrumental + stem voix. Détails complets : [`docs/separation-lyrics.md`](separation-lyrics.md).
+
 ## Limites connues
 
 - L’extraction est **monophonique et déterministe** : sur une voix mixée avec un accompagnement
@@ -104,3 +114,6 @@ s’affiche et que l’annulation réponde sans bloquer l’interface.
 - Les formats MP3/OGG dépendent du support de décodage du navigateur ; seuls Chromium headless et
   des WAV de test sont validés automatiquement dans cet environnement. Firefox, Safari, iOS et
   Android physiques restent non testés.
+- La séparation neuronale n’est pas exécutée dans le navigateur ; sans stems fournis, la
+  partition est générée depuis le mix et la session joue le mix (repli explicite).
+- L’exécution réelle de Demucs avec poids `htdemucs` et GPU CUDA/MPS n’est pas vérifiée ici.

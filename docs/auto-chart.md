@@ -60,8 +60,11 @@ Points importants :
 - **`uv` est absent de l’environnement de validation local** : les commandes `uv run ...` sont
   documentées mais n’ont pas été exécutées ici ; le lanceur `python3 tools/chart/extract.py` l’a
   été.
-- Le premier lancement réel de Demucs ou d’un modèle F0 peut télécharger des poids ; cette CLI
-  n’embarque aucun poids et les tests n’accèdent jamais au réseau.
+- Les poids Demucs `htdemucs` sont désormais **locaux et explicites** (`--weights`), sans
+  téléchargement automatique : `--separation demucs` exige le paquet `demucs` et un fichier ou
+  dossier de poids valide, et échoue avec un message français sinon. Sans poids, `auto` bascule
+  sur le repli simulé clairement marqué (`fallback: true`). Voir
+  [`docs/separation-lyrics.md`](separation-lyrics.md).
 - Aucun code Python, modèle, poids ou dépendance d’extraction n’est ajouté au bundle web ni aux
   dépendances npm ; `npm run verify:release` refuse ces fichiers dans `dist/`.
 
@@ -186,10 +189,17 @@ Dans le dossier `--out`, la commande écrit :
   `alignment.json` (enveloppe versionnée `karascope-alignment` avec alignement #73 et résumé par
   ligne) et `lyrics-aligned.lrc` (LRC enrichi par mots horodatés, texte filtré, relisible par
   l’import de l’application). Les mélismes restent détaillés dans `alignment.json`/`chart.json`.
-- **Stem voix et stems Demucs** : en mode `demucs`, `vocals.wav` et les stems `drums`, `bass`,
-  `other` sont écrits dans le dossier de travail ou dans le cache (`voice/<clé>-stems`) ; en mode
-  `simulated`, un stem voix filtré est écrit ; en mode `none`, l’audio source est référencé comme
-  stem. Le cache est désactivable et purgeable.
+- **Stem voix et stems Demucs** : en mode `demucs`, `vocals.wav`, les stems `drums`, `bass`,
+  `other` et l’instrumental (`drums + bass + other`, ou `no_vocals`) sont écrits dans
+  `voice/<clé>-vocals.wav` et `voice/<clé>-instrumental.wav` (ou dans le cache
+  `voice/<clé>-stems`) ; en mode `simulated`, un stem voix filtré et un instrumental complémentaire
+  sont écrits ; en mode `none`, l’audio source est référencé comme instrumental ; en mode
+  `provided`, `--stem` (voix) et `--instrumental-stem` (instrumental) sont copiés dans la sortie.
+  Le `manifest.json` contient une section `import` avec les chemins et moteurs réels/repli à
+  sélectionner dans l’étape Import de Karascope (audio = instrumental, stem voix isolé). Le cache
+  (empreinte audio + empreinte des poids) est désactivable et purgeable.
+- **Commande `extract separate`** : même pipeline de séparation seul, sans extraction F0/BPM/notes,
+  utilisable pour produire les deux stems avant de les importer dans l’application.
 
 Un repli n’est jamais présenté comme le vrai moteur : `crepe-reference` et `pyin-reference` sont
 marqués `deterministic-reference` dans le manifeste, et `simulated` est marqué comme repli

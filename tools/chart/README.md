@@ -114,6 +114,13 @@ mémoire.
 - Aucun modèle n’est téléchargé par cette CLI sans action explicite de l’utilisateur et aucun
   modèle, poids ou dépendance Demucs n’entre dans le bundle web Karascope ; `verify:release`
   refuse les extensions et dossiers de modèles dans `dist/`.
+- **Poids locaux explicites (#81)** : `--weights` (fichier `.th` ou dossier contenant
+  `htdemucs.th`) est obligatoire pour `--separation demucs` ; aucun téléchargement n’est
+  déclenché (`HF_HUB_OFFLINE=1`, `DEMUCS_OFFLINE=1`). Le cache inclut l’empreinte des poids. La
+  commande `extract separate` produit `voice/<clé>-vocals.wav` et `voice/<clé>-instrumental.wav`
+  (somme `drums + bass + other` ou `no_vocals`) et un `manifest.json` avec une section `import`
+  indiquant les fichiers à sélectionner dans l’étape Import de Karascope (audio = instrumental,
+  stem voix isolé = vocals). Guide : [`docs/separation-lyrics.md`](../../docs/separation-lyrics.md).
 
 Les tests utilisent uniquement le backend simulé et des injections Demucs simulées : le vrai
 Demucs, le téléchargement des poids, un GPU CUDA/MPS réel et un audio réel sous droits ne sont pas

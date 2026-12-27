@@ -5,6 +5,54 @@ partir de la version 1.0.0 ; aucun tag n’est créé automatiquement par le dé
 
 ## [Non publié] — 2026-12-27
 
+### Séparation voix/instrumental et paroles synchronisées (#80 : #81, #82)
+
+#### Ajouté
+
+- **Deux flux audio par chanson (#81)** : IndexedDB v3 stocke en option les blobs `vocal` et
+  `instrumental` à côté de l’audio principal, avec noms, tailles, MIME et `separation`
+  (`status: 'separated' | 'fallback' | 'mix'`, `engine`, `fallbackReason`, `instrumentalSource`).
+  Migration rétrocompatible sans réécriture des chansons existantes ; tailles cumulées dans la
+  bibliothèque, la page Stockage et `measureStorageUsage`.
+- **Import avec stems** : zones optionnelles « Stem voix isolé » et « Stem instrumental distinct »
+  (décodage vérifié) ; la partition et l’alignement sont générés depuis le **PCM du stem voix**
+  seul quand il est fourni, sinon depuis l’audio principal. Statut honnête affiché à l’import, au
+  résumé et en session (jamais de mention d’IA) : « Séparation réelle » si stem voix fourni,
+  « Repli explicite sur le mix » sinon.
+- **Lecture instrumental** : la session charge `instrumental ?? audio` (`selectPlaybackAudio`) et
+  n’envoie jamais le stem voix au transport ; libellé réel du flux joué (`session-playback-stream`)
+  et raison du repli le cas échéant.
+- **Python `separate` et Demucs local explicite** : nouvelle sous-commande
+  `extract separate` produisant stem voix, instrumental (`drums + bass + other` ou `no_vocals`) et
+  `manifest.json` (section `import`). Poids `htdemucs` **locaux explicites** (`--weights`),
+  variables hors ligne imposées, cache par empreinte audio + poids, erreurs françaises
+  (dépendance absente, poids introuvables, stem voix silencieux, audio illisible) ; runner
+  `DemucsRunner` injectable pour les tests ; `auto` sans poids = repli simulé marqué.
+- **Paroles synchronisées sur la lecture réelle (#82)** : bornes de fin de ligne (`end`/dernier
+  mot), silence entre lignes sans ligne active, rien d’actif après la dernière ligne, mots LRC
+  enrichi et syllabes alignées/mélismes (`getLyricsView`, `findActiveWord`, `findActiveSyllable`).
+  Mise en évidence accessible non colorée (`aria-current`, badge « Maintenant », bordure,
+  soulignement, point), barre de progression mot/syllabe mise à jour par trame directement dans le
+  DOM sans re-render React, défilement contrôlé respectant `prefers-reduced-motion`, resync
+  immédiate après pause/reprise/recherche/transposition/boucle A-B.
+- **Documentation** : [`docs/separation-lyrics.md`](docs/separation-lyrics.md), mises à jour de
+  [`docs/auto-chart.md`](docs/auto-chart.md), [`docs/lyrics-alignment.md`](docs/lyrics-alignment.md),
+  [`docs/import-generation-locale.md`](docs/import-generation-locale.md), `README.md` et
+  `tools/chart/README.md`.
+
+#### Tests
+
+- Python : `tools/chart/tests/test_separation_stems.py` (instrumental par somme ou `no_vocals`,
+  stem voix, cache avec poids, poids locaux/erreurs, hors ligne, commande `separate`).
+- TypeScript : stems et migration v2 → v3 (`songStorage.test.ts`), sélection du flux de lecture
+  (`songLoader.test.ts`), import depuis le PCM voix + statut réel/repli (`ImportPage.test.tsx`),
+  bornes/alignement (`lyrics.test.ts`), session accessible et resync
+  (`SessionPage.test.tsx`).
+- E2E Chromium : `e2e/separation-lyrics.spec.ts` (import instrumental + voix → partition depuis la
+  voix → session joue l’instrumental ; ligne/syllabe active, pause, recherche ; syllabes alignées).
+
+## [Non publié] — 2026-12-27
+
 ### Import simplifié et génération de partition dans le navigateur (#79)
 
 #### Ajouté
