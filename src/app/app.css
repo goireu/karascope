@@ -1397,12 +1397,18 @@
   padding: var(--space-3);
   border-left: 4px solid transparent;
   border-radius: var(--radius-md);
+  transition:
+    background-color 160ms ease,
+    border-color 160ms ease;
 }
 
 .session-lyrics__current {
   border-left-color: var(--color-accent);
+  border-left-width: 6px;
   background: var(--color-accent-soft);
   color: var(--color-text);
+  box-shadow: inset 0 -3px 0 0 var(--color-accent);
+  font-weight: 700;
 }
 
 .session-lyrics__next {
@@ -1415,11 +1421,28 @@
 }
 
 .session-lyrics__badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
   color: var(--color-text-subtle);
   font-size: var(--text-xs);
   font-weight: 750;
   letter-spacing: 0.08em;
   text-transform: uppercase;
+}
+
+.session-lyrics__current .session-lyrics__badge {
+  color: var(--color-text);
+}
+
+/* Repère non coloré de la ligne active : pastille pleine + soulignement. */
+.session-lyrics__badge-marker {
+  width: 0.6rem;
+  height: 0.6rem;
+  border-radius: 50%;
+  background: var(--color-accent);
+  box-shadow: 0 0 0 2px var(--color-text);
+  flex: none;
 }
 
 .session-lyrics__line {
@@ -1440,13 +1463,60 @@
   border-radius: 4px;
 }
 
-.session-lyrics__word--active {
+.session-lyrics__word--active,
+.session-lyrics__syllable--active {
   background: var(--color-accent-soft);
   color: var(--color-text);
   font-weight: 800;
   text-decoration: underline;
   text-decoration-thickness: 2px;
   text-underline-offset: 4px;
+  box-shadow: inset 0 -3px 0 0 var(--color-accent);
+}
+
+.session-lyrics__syllable {
+  border-radius: 3px;
+}
+
+.session-lyrics__syllable--active[data-melisma='true']::after {
+  content: ' ♪';
+  font-size: 0.75em;
+  text-decoration: none;
+}
+
+/* Barre de progression de la syllabe ou du mot actif (mise à jour par trame). */
+.session-lyrics__progress {
+  display: block;
+  height: 4px;
+  border-radius: var(--radius-full);
+  background: var(--color-border-strong);
+  overflow: hidden;
+}
+
+.session-lyrics__progress-fill {
+  display: block;
+  height: 100%;
+  width: calc(100% * var(--lyric-progress, 0));
+  background: var(--color-accent);
+  transition: width 80ms linear;
+}
+
+.session-screen[data-reduced-motion='true'] .session-lyrics__progress-fill {
+  transition: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .session-lyrics__progress-fill,
+  .session-lyrics__current,
+  .session-lyrics__next {
+    transition: none;
+  }
+}
+
+.session-lyrics__lines {
+  max-height: 45vh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 .session-lyrics__empty {
@@ -1813,6 +1883,17 @@
 
 .session-screen[data-high-contrast='true'] .session-lyrics__current {
   border-left-width: 6px;
+}
+
+.session-screen[data-high-contrast='true'] .session-lyrics__progress {
+  border: 1px solid var(--color-text);
+  height: 6px;
+}
+
+.session-screen[data-high-contrast='true'] .session-lyrics__word--active,
+.session-screen[data-high-contrast='true'] .session-lyrics__syllable--active {
+  outline: 2px solid var(--color-text);
+  outline-offset: 1px;
 }
 
 .session-page__footer {
