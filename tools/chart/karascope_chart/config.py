@@ -15,6 +15,7 @@ from .syllabify import SUPPORTED_LANGUAGES
 
 BACKENDS = ("auto", "crepe", "pyin")
 SEPARATIONS = ("auto", "demucs", "simulated", "provided", "none")
+COMMANDS = ("auto-chart", "separate")
 DEVICES = ("auto", "cpu", "gpu", "mps")
 MODELS = ("htdemucs",)
 
@@ -61,6 +62,10 @@ class ExtractionConfig:
     model: str = "htdemucs"
     device: str = "auto"
     stem: Path | None = None
+    # Poids Demucs locaux explicites (fichier .th ou dossier) ; aucun téléchargement automatique.
+    weights: Path | None = None
+    # Stem instrumental fourni avec --separation provided (optionnel).
+    instrumental_stem: Path | None = None
     cache_dir: Path = field(default_factory=lambda: DEFAULT_CACHE_DIR)
     use_cache: bool = True
     purge_cache: bool = False
@@ -78,11 +83,12 @@ class ExtractionConfig:
     log_file: Path | None = None
     verbose: bool = False
     segment_seconds: float = 10.0
+    offline: bool = True
 
 
 def build_parser(mode: str | None = None) -> argparse.ArgumentParser:
     parser = FrenchArgumentParser(
-        prog="extract auto-chart" if mode == "auto-chart" else "extract",
+        prog=f"extract {mode}" if mode in COMMANDS else "extract",
         description=(
             "Commande auto-chart : isole la voix (Demucs réel optionnel ou repli simulé explicite), "
             "extrait la courbe F0 fine (25 ms par défaut), segmente les notes et produit chart.json, "
@@ -98,6 +104,8 @@ def build_parser(mode: str | None = None) -> argparse.ArgumentParser:
             "  python3 tools/chart/extract.py audio.wav --out sortie --lyrics paroles.lrc\n"
             "  python3 tools/chart/extract.py voix.wav --out sortie --backend pyin --device cpu\n"
             "  python3 tools/chart/extract.py audio.wav --out sortie --separation provided --stem voix.wav\n"
+            "  python3 tools/chart/extract.py separate audio.wav --out sortie --separation simulated\n"
+            "  python3 tools/chart/extract.py audio.wav --out sortie --separation demucs --weights poids/htdemucs.th\n"
             "\nCodes de sortie : 0 succès, 1 erreur de traitement/entrée, 2 option invalide."
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
@@ -186,6 +194,18 @@ def build_parser(mode: str | None = None) -> argparse.ArgumentParser:
     parser.add_argument("--device", choices=DEVICES, default="auto", help="matériel de calcul (auto, cpu, gpu/cuda ou mps)")
     parser.add_argument("--stem", type=Path, default=None, help="stem voix déjà séparé (implique --separation provided)")
     parser.add_argument(
+        "--weights",
+        type=Path,
+        default=None,
+        help="poids Demucs locaux explicites (.th ou dossier ; aucun téléchargement automatique)",
+    )
+    parser.add_argument(
+        "--instrumental-stem",
+        type=Path,
+        default=None,
+        help="stem instrumental déjà séparé (avec --separation provided, optionnel)",
+    )
+    parser.add_argument(
         "--cache-dir",
         type=Path,
         default=DEFAULT_CACHE_DIR,
@@ -238,8 +258,8 @@ def build_parser(mode: str | None = None) -> argparse.ArgumentParser:
 def parse_args(argv: list[str] | None = None) -> ExtractionConfig:
     raw = list(sys.argv[1:] if argv is None else argv)
     invoked_mode: str | None = None
-    if raw and raw[0] == "auto-chart":
-        invoked_mode = "auto-chart"
+    if raw and raw[0] in COMMANDS:
+        invoked_mode = raw[0]
         raw = raw[1:]
     parser = build_parser(invoked_mode)
     namespace = parser.parse_args(raw)
@@ -250,7 +270,7 @@ def parse_args(argv: list[str] | None = None) -> ExtractionConfig:
     return ExtractionConfig(
         audio=namespace.audio,
         out=namespace.out,
-        command="auto-chart",
+        command=invoked_mode or "auto-chart",
         lyrics=namespace.lyrics,
         lyrics_language=namespace.language,
         alignment_enabled=namespace.alignment_enabled,
@@ -270,6 +290,8 @@ def parse_args(argv: list[str] | None = None) -> ExtractionConfig:
         model=namespace.model,
         device=namespace.device,
         stem=stem,
+        weights=namespace.weights,
+        instrumental_stem=namespace.instrumental_stem,
         cache_dir=namespace.cache_dir,
         use_cache=not namespace.no_cache,
         purge_cache=namespace.purge_cache,
@@ -349,8 +371,22 @@ def validate_config(config: ExtractionConfig) -> None:
             raise ConfigError("--separation provided exige --stem <fichier.wav>.")
         if not config.stem.is_file():
             raise ConfigError(f"Stem voix introuvable : {config.stem}")
+        if config.instrumental_stem is not None and not config.instrumental_stem.is_file():
+            raise ConfigError(f"Stem instrumental introuvable : {config.instrumental_stem}")
     elif config.stem is not None and config.separation != "provided":
         raise ConfigError("--stem n'est accepté qu'avec --separation provided.")
+    elif config.instrumental_stem is not None and config.separation != "provided":
+        raise ConfigError("--instrumental-stem n'est accepté qu'avec --separation provided.")
+    if config.weights is not None and config.separation not in ("demucs", "auto"):
+        raise ConfigError("--weights n'est accepté qu'avec --separation demucs ou auto.")
+    if config.separation == "demucs" and config.weights is None:
+        raise ConfigError(
+            "--separation demucs exige --weights <fichier de poids local> : aucun téléchargement automatique."
+        )
+    if config.weights is not None and not config.weights.exists():
+        raise ConfigError(
+            f"Poids Demucs locaux introuvables : {config.weights} (aucun téléchargement automatique)."
+        )
     if config.out.exists() and not config.out.is_dir():
         raise ConfigError(f"Le dossier de sortie est invalide (ce n'est pas un dossier) : {config.out}")
     if config.cache_dir.exists() and not config.cache_dir.is_dir():

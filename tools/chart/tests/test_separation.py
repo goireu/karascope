@@ -135,8 +135,11 @@ class SeparationTests(unittest.TestCase):
             )
             self.assertTrue(result.stem_path.exists())
             freed = purge_cache(cache)
-            self.assertEqual(freed["files"], 2)
+            # voix + instrumental + métadonnées JSON
+            self.assertEqual(freed["files"], 3)
             self.assertFalse(result.stem_path.exists())
+            self.assertIsNotNone(result.instrumental_path)
+            self.assertFalse(Path(result.instrumental_path).exists())
 
     def test_gpu_used_when_available(self) -> None:
         device, warnings, message = select_device("gpu", gpu_probe=lambda: True)
@@ -342,7 +345,7 @@ class SeparationTests(unittest.TestCase):
             self.assertFalse(first.fallback)
             self.assertIsNone(first.fallback_reason)
             self.assertTrue(first.stem_path.is_file())
-            self.assertEqual(set(first.stems), {"vocals", "drums", "bass", "other"})
+            self.assertEqual(set(first.stems), {"vocals", "drums", "bass", "other", "instrumental"})
             for path in first.stems.values():
                 self.assertTrue(Path(path).is_file(), path)
             self.assertIsNotNone(first.stems_dir)
@@ -356,7 +359,7 @@ class SeparationTests(unittest.TestCase):
             second = separate_voice(audio, **kwargs)
             self.assertTrue(second.cache_hit)
             self.assertEqual(len(calls), 1)
-            self.assertEqual(set(second.stems), {"vocals", "drums", "bass", "other"})
+            self.assertEqual(set(second.stems), {"vocals", "drums", "bass", "other", "instrumental"})
             # Invalidation si les options changent (device demandé).
             third = separate_voice(audio, **{**kwargs, "device": "gpu"})
             self.assertFalse(third.cache_hit)

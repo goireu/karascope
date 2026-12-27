@@ -72,6 +72,9 @@ def build_manifest(
             "model": config.model,
             "device": config.device,
             "stem": str(config.stem) if config.stem else None,
+            "weights": str(config.weights) if config.weights else None,
+            "instrumentalStem": str(config.instrumental_stem) if config.instrumental_stem else None,
+            "offline": config.offline,
             "cacheDir": str(config.cache_dir),
             "useCache": config.use_cache,
             "purgeCache": config.purge_cache,
@@ -236,6 +239,11 @@ def render_run_report(
         f"- `{manifest_path}`",
         f"- Stem voix : `{separation.stem_path}`",
     ]
+    if separation.instrumental_path is not None:
+        lines.append(
+            f"- Stem instrumental : `{separation.instrumental_path}` "
+            f"(source : {separation.instrumental_source or '—'})"
+        )
     if alignment_json_path is not None:
         lines.append(f"- Export d'alignement JSON : `{alignment_json_path}`")
     if aligned_lrc_path is not None:
@@ -310,6 +318,8 @@ def run_extraction(config: ExtractionConfig, logger: Any) -> int:
         model=config.model,
         device=config.device,
         stem_path=config.stem,
+        instrumental_stem_path=config.instrumental_stem,
+        weights=config.weights,
         cache_dir=config.cache_dir,
         use_cache=config.use_cache,
         segment_seconds=config.segment_seconds,
@@ -448,6 +458,8 @@ def run_extraction(config: ExtractionConfig, logger: Any) -> int:
             "backend": f0_result.backend,
             "engine": f0_result.engine,
             "separationEngine": separation.engine,
+            "instrumentalPath": str(separation.instrumental_path) if separation.instrumental_path else None,
+            "instrumentalSource": separation.instrumental_source,
             "defaultsVersion": defaults_version,
             "lyricsLines": len(lyrics) if lyrics is not None else 0,
             "lyricsFormat": lyrics_format,
@@ -537,6 +549,12 @@ def run_extraction(config: ExtractionConfig, logger: Any) -> int:
     }
     outputs = [
         {"path": str(separation.stem_path), "kind": "voice-stem"},
+        *(
+            [{"path": str(separation.instrumental_path), "kind": "instrumental-stem"}]
+            if separation.instrumental_path is not None
+            and str(separation.instrumental_path) != str(separation.stem_path)
+            else []
+        ),
         {"path": str(f0_path), "kind": "f0-csv"},
         {"path": str(chart_path), "kind": "chart-json"},
         {"path": str(summary_path), "kind": "summary-json"},
@@ -569,6 +587,83 @@ def run_extraction(config: ExtractionConfig, logger: Any) -> int:
     return 0
 
 
+def run_separate(config: ExtractionConfig, logger: Any) -> int:
+    """Commande ``separate`` : produit seulement voix + instrumental à importer."""
+
+    validate_config(config)
+    info = inspect_wav(config.audio)
+    audio_sha256 = sha256_file(config.audio)
+    ensure_output_dir(config)
+    logger.info(
+        "Séparation seule : %s (%.3f s, %d Hz) ; sortie : %s",
+        config.audio,
+        info.duration,
+        info.sample_rate,
+        config.out,
+    )
+    if config.purge_cache:
+        purge_cache(config.cache_dir, logger=logger)
+    progress = Progress(total=1, logger=logger)
+    progress.step(1, "Séparation voix + instrumental")
+    separation = separate_voice(
+        config.audio,
+        mode=config.separation,
+        model=config.model,
+        device=config.device,
+        stem_path=config.stem,
+        instrumental_stem_path=config.instrumental_stem,
+        weights=config.weights,
+        cache_dir=config.cache_dir,
+        use_cache=config.use_cache,
+        segment_seconds=config.segment_seconds,
+        output_dir=config.out,
+        progress=progress,
+        logger=logger,
+    )
+    instrumental = separation.instrumental_path
+    if instrumental is not None and str(instrumental) == str(separation.stem_path):
+        # Mode none : copie l'audio source comme instrumental nominal si besoin.
+        instrumental = None
+    report = {
+        "schemaVersion": 1,
+        "tool": TOOL_NAME,
+        "version": __version__,
+        "command": config.command,
+        "input": {
+            "audio": str(config.audio),
+            "sha256": audio_sha256,
+            "duration": round(info.duration, 6),
+        },
+        "separation": result_to_dict(separation),
+        "stems": {
+            "vocals": str(separation.stem_path),
+            "instrumental": str(instrumental) if instrumental is not None else None,
+        },
+        "import": {
+            "vocalFile": str(separation.stem_path),
+            "instrumentalFile": str(instrumental) if instrumental is not None else str(config.audio),
+            "mode": (
+                "real-demucs"
+                if separation.engine == "demucs"
+                else "fallback"
+                if separation.fallback
+                else separation.engine
+            ),
+            "fallback": separation.fallback,
+            "fallbackReason": separation.fallback_reason,
+            "instrumentalSource": separation.instrumental_source,
+        },
+    }
+    manifest_path = config.out / "manifest.json"
+    write_json(manifest_path, report)
+    print(
+        f"Stems produits : voix={separation.stem_path} instrumental={instrumental or config.audio} "
+        f"(moteur {separation.engine}, repli={separation.fallback})",
+        flush=True,
+    )
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     try:
         config = parse_args(argv)
@@ -577,6 +672,8 @@ def main(argv: list[str] | None = None) -> int:
     logger = None
     try:
         logger = configure_logging(verbose=config.verbose, log_file=config.log_file)
+        if config.command == "separate":
+            return run_separate(config, logger)
         return run_extraction(config, logger)
     except ChartToolError as exc:
         if logger is not None:
