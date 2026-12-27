@@ -3,7 +3,71 @@
 Toutes les dates sont au format AAAA-MM-JJ. Les versions suivent le versionnage sémantique à
 partir de la version 1.0.0 ; aucun tag n’est créé automatiquement par le dépôt.
 
-## [Non publié] — 2026-12-24
+## [Non publié] — 2026-12-27
+
+### Import simplifié et génération de partition dans le navigateur (#79)
+
+#### Ajouté
+
+- **Génération automatique locale de la partition** : `generateChartFromAudio` dans
+  `src/import/autoChart.ts` calcule la partition cible depuis les échantillons PCM décodés et les
+  sous-titres, sans backend, réseau, Python, modèle, poids ni WebAssembly. Port TypeScript
+  déterministe des algorithmes de référence : rééchantillonnage 16 kHz, FFT radix-2 locale
+  (`fft.ts`), F0 par autocorrélation type YIN sur trames de 1024 échantillons à 25 ms
+  (65–1200 Hz), quantification (voisement 0,5, filtre médian 50 ms, hystérésis 15 cents, durée
+  minimale 80 ms, fusion 50 ms), syllabisation multilingue (`syllabify.ts`) et alignement DP
+  (`align.ts`, `deterministic-dp-v1`, partage borné des notes courtes et mélismes). La partition
+  produite est validée par `validateChart` avant retour.
+- **Progression, annulation et erreurs explicites** : phases `prepare`/`pitch`/`notes`/
+  `alignment`/`validate`, cessions périodiques au navigateur, `AbortSignal`, et codes d’erreur
+  française `AUDIO_UNUSABLE`, `SILENT_AUDIO`, `TOO_SHORT` (moins de 0,5 s), `NO_VOICE`,
+  `NO_LYRICS`, `LYRICS_OUT_OF_RANGE`, `GENERATION_FAILED`.
+- **Assistant d’import refondu** : audio puis sous-titres LRC/SRT **obligatoires**, titre/artiste
+  préremplis depuis les métadonnées LRC, génération avec barre de progression et bouton
+  d’annulation, message d’échec et bouton Réessayer, résumé (notes, alignement, aperçu) puis
+  enregistrement transactionnel dans IndexedDB.
+- **Décodage PCM** : `decodeAudioFile` expose les échantillons mono mixés et la fréquence
+  d’échantillonnage pour l’analyse, en conservant la compatibilité des décodeurs de test.
+- **Documentation dédiée** : [`docs/import-generation-locale.md`](docs/import-generation-locale.md)
+  (parcours, architecture, seuils, erreurs, tests, limites), mise à jour README, CHANGELOG,
+  [`docs/chart-format.md`](docs/chart-format.md),
+  [`docs/import-srt-filtrage.md`](docs/import-srt-filtrage.md),
+  [`docs/bibliotheque-import-limites.md`](docs/bibliotheque-import-limites.md),
+  [`docs/lyrics-alignment.md`](docs/lyrics-alignment.md), `docs/creating-charts.md`,
+  `docs/auto-chart.md`, `docs/evolutions-v1.1.md`, `docs/session-accessibility.md`,
+  `docs/session-limites.md` et `docs/test-matrix-v1.md`.
+
+#### Retiré
+
+- **Import de partition `chart.json`** : champ et zone de dépôt, validation, aperçu, exemple
+  téléchargeable, anciennes API de parsing de partition et codes d’erreur associés ; les chansons
+  existantes et la démo restent lisibles.
+- **Import MIDI** : composant, module de conversion, tests, entrée de vérification release et
+  dépendance npm tierce retirée de `package.json`/`package-lock.json`.
+- **Assistant de synchronisation manuelle** : composant, moteur de synchronisation, aperçu/export
+  `.lrc`, raccourci clavier dédié, styles, tests, fixture E2E et documentation ; les sous-titres
+  horodatés obligatoires le remplacent.
+
+#### Tests et validation
+
+- `src/import/autoChart.test.ts` : PCM synthétiques déterministes (note tenue, silence, bruit
+  blanc sans voix, plusieurs notes, 48 kHz, durée courte, erreurs, progression, annulation,
+  `validateChart`, alignement cohérent).
+- `src/app/pages/ImportPage.test.tsx` : obligations audio/sous-titres/titre, LRC et SRT filtrés,
+  préremplissage, progression/annulation/erreur/réessai, absence des contrôles retirés, stockage,
+  session et quota ; `src/import/import.test.ts` adapté.
+- Parcours E2E Chromium : `e2e/import-srt.spec.ts` (audio + LRC/SRT → génération → session,
+  absence des contrôles retirés, erreur française sans voix) et `e2e/lyrics-alignment.spec.ts`
+  (génération depuis l’audio et un LRC enrichi, 3 notes, mélisme et résumé en session).
+- `npm run verify:release` conserve les interdictions Python/modèles/poids/ONNX/WASM dans `dist/`.
+
+#### Limites et validations non effectuées
+
+- Extraction monophonique déterministe : voix mixée, accompagnement riche, chœurs, instruments
+  graves, notes répétées sans silence et glissades restent approximés ; voir
+  [`docs/import-generation-locale.md`](docs/import-generation-locale.md).
+- Seuls Chromium headless et des WAV/PCM de test sont validés automatiquement ici ; Firefox,
+  Safari, iOS/Android physiques et fichiers MP3/OGG réels variés restent non testés.
 
 ### Alignement syllabique des paroles sur les notes (#72 à #78)
 
@@ -144,8 +208,7 @@ demucs` (modèle `htdemucs`) écrivant le stem voix et les stems `drums`/`bass`/
   conversion en LRC `[mm:ss.mmm]` filtré, erreurs explicites pour fichier vide, aucun cue ou
   timestamp invalide.
 - **Filtrage des paroles** (`src/song/lyricsFilter.ts`, moteur pur) appliqué aux imports SRT, LRC
-  (lignes et mots), à l’assistant tap-to-sync (collage et export `.lrc`) et au chargement de
-  session : conservation des lettres Unicode (accents, ligatures, alphabets non latins), marques
+  (lignes et mots) et au chargement de session : conservation des lettres Unicode (accents, ligatures, alphabets non latins), marques
   combinantes, chiffres, ponctuation Unicode et espaces normaux ; retrait des emojis et séquences
   composées (ZWJ, peau, drapeaux, keycaps, sélecteurs de variation), pictogrammes, symboles
   décoratifs/monétaires/mathématiques, contrôles/invisibles et balises de style (`<i>`,
@@ -159,9 +222,8 @@ demucs` (modèle `htdemucs`) écrivant le stem voix et les stems `drums`/`bass`/
 #### Tests et validation
 
 - Tests unitaires exhaustifs du filtre (`lyricsFilter.test.ts`), du parseur SRT (`srt.test.ts`), du
-  filtrage LRC et de l’assistant (`lrc.test.ts`, `lrcSync.test.ts`), de l’import/détection
-  (`import.test.ts`), du chargement session (`songLoader.test.ts`), des parcours UI
-  (`ImportPage.test.tsx`, `ImportLrcAssistant.test.tsx`) et un parcours E2E Chromium
+  filtrage LRC (`lrc.test.ts`), de l’import/détection (`import.test.ts`), du chargement session
+  (`songLoader.test.ts`), des parcours UI (`ImportPage.test.tsx`) et un parcours E2E Chromium
   (`e2e/import-srt.spec.ts`) couvrant import SRT filtré, erreurs SRT et non-régression LRC.
 - Aucune nouvelle dépendance, aucune requête réseau, interface française et accessible.
 
@@ -185,10 +247,6 @@ demucs` (modèle `htdemucs`) écrivant le stem voix et les stems `drums`/`bass`/
   tampon à position constante avec fondu 12 ms et 0 ms de latence ajoutée, repli français, script
   `npm run measure:transpose` et artefact
   [`docs/transpose-validation.json`](docs/transpose-validation.json).
-- **Assistant LRC tap-to-sync (#62)** : collage des paroles, horodatage depuis l’horloge audio
-  avec écart minimal 0,05 s, ajustement fin 0,05 s, prévisualisation, raccourci `T`, export
-  `[mm:ss.xx]` relu par `parseLrc`, application et persistance IndexedDB via l’import existant,
-  annulation et état audio sans parole.
 - **Boucle A-B (#63)** : points A/B avec validation d’ordre, raccourcis `A`/`B`/`X`, retour à A
   après compte à rebours 3-2-1 et fondu 12 ms, gestion pause/reprise/recherche/effacement/fin,
   persistance pendant la session, marqueurs non colorés A triangle/trait continu et B
@@ -303,7 +361,7 @@ demucs` (modèle `htdemucs`) écrivant le stem voix et les stems `drums`/`bass`/
 ## [0.4.0] — 2026-12-23
 
 Épopée « Bibliothèque, import & réglages » (#37 à #43) : accueil et bibliothèque locale, assistant
-d’import audio/LRC/chart/MIDI, réglages appliqués en direct, onboarding, gestion du stockage et
+d’import audio/paroles, réglages appliqués en direct, onboarding, gestion du stockage et
 PWA hors-ligne (manifeste, service worker explicite, invite de mise à jour).
 
 ## [0.3.0] — 2026-12-23

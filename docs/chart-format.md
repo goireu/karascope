@@ -1,7 +1,7 @@
 # Format des partitions `chart.json` et des paroles LRC/SRT
 
-Ce document décrit le contrat de fichiers échangé entre l’import, le stockage local, le moteur
-audio et le couloir de hauteur. Les deux formats sont validés **localement dans le navigateur** :
+Ce document décrit le contrat de fichiers utilisé par la génération de partition, le stockage
+local, le moteur audio et le couloir de hauteur. Les deux formats sont validés **localement dans le navigateur** :
 aucun fichier n’est envoyé à un serveur. La référence exécutable est
 [`src/song/validation.ts`](../src/song/validation.ts) pour `chart.json` et
 [`src/song/lrc.ts`](../src/song/lrc.ts) pour le LRC.
@@ -15,7 +15,7 @@ aucun fichier n’est envoyé à un serveur. La référence exécutable est
   refusés).
 - Encodage recommandé : **UTF-8** (sans ou avec BOM pour le LRC). Les fins de ligne LF, CRLF et CR
   sont acceptées pour le LRC.
-- Taille maximale à l’import : **2 Mo** pour `chart.json` et pour le LRC, **50 Mo** pour l’audio.
+- Taille maximale à l’import : **2 Mo** pour le LRC/SRT et **50 Mo** pour l’audio. Les partitions `chart.json` ne sont plus importées comme fichier : elles sont générées dans le navigateur ou déjà présentes dans le stockage local.
 - Les clés inconnues de `chart.json` sont refusées (pas de champs libres ni de commentaires JSON).
 - Les messages d’erreur sont en français, avec le chemin exact du champ fautif
   (`notes[3].end`, `lyrics[0].words[1].start`, etc.).
@@ -322,34 +322,33 @@ syllabe) ; une note sans syllabe est autorisée et n’est jamais inventée.
 
 ### Erreurs fréquentes de `chart.json`
 
-| Situation                                 | Chemin affiché                                   | Extrait du message français                                                       |
-| ----------------------------------------- | ------------------------------------------------ | --------------------------------------------------------------------------------- |
-| JSON mal formé                            | —                                                | `Le fichier de partition « … » n'est pas un JSON valide.`                         |
-| `schemaVersion` absent                    | `schemaVersion`                                  | `version de schéma absente (attendu : 1).`                                        |
-| `schemaVersion` différent                 | `schemaVersion`                                  | `version de schéma non prise en charge (reçu : 2 ; attendu : 1).`                 |
-| Clé inconnue (ex. `tempo`)                | `chart`                                          | `clé inconnue : « tempo ».`                                                       |
-| `notes` absent                            | `notes`                                          | `doit être un tableau de notes.`                                                  |
-| Note avec `end <= start`                  | `notes[0].end`                                   | `la fin doit être strictement postérieure au début.`                              |
-| Note au-delà de la durée                  | `notes[0].end`                                   | `la note se termine après la durée de la chanson (12.5 s).`                       |
-| Notes non triées                          | `notes[1].start`                                 | `les notes cibles doivent être triées par temps de début croissant.`              |
-| `midi` hors bornes ou décimal             | `notes[0].midi`                                  | `doit être compris entre 0 et 127.` / `doit être un entier MIDI.`                 |
-| Paroles non triées                        | `lyrics[1].start`                                | `les lignes de paroles doivent être triées par temps de début croissant.`         |
-| Mot avant sa ligne                        | `lyrics[0].words[0].start`                       | `le mot commence avant le début de sa ligne.`                                     |
-| Mots non triés                            | `lyrics[0].words[1].start`                       | `les mots doivent être triés par heure de début croissante.`                      |
-| `hz` nul ou négatif                       | `pitchCurve[0].hz`                               | `doit être strictement positif.`                                                  |
-| Courbe F0 non triée                       | `pitchCurve[1].t`                                | `les points F0 doivent être triés par temps croissant.`                           |
-| `confidence` de note hors `[0, 1]`        | `notes[0].confidence`                            | `doit être compris entre 0 et 1.`                                                 |
-| `confidence` hors `[0, 1]`                | `pitchCurve[0].confidence`                       | `doit être compris entre 0 et 1.`                                                 |
-| Alignement avec `version` différente      | `alignment.version`                              | `version d'alignement non prise en charge (reçu : 2 ; attendu : 1).`              |
-| Note inexistante dans `noteIndices`       | `alignment.lines[0].syllables[0].noteIndices[0]` | `la note référencée n'existe pas (index 99 sur 7 notes).`                         |
-| Mélisme non consécutif                    | `alignment.lines[0].syllables[0].noteIndices[1]` | `un mélisme doit référencer des notes consécutives.`                              |
-| Mélisme incohérent                        | `alignment.lines[0].syllables[0].melisma`        | `indicateur de mélisme incohérent avec le nombre de notes référencées.`           |
-| Chevauchement incompatible de syllabes    | `alignment.lines[0].syllables[1].start`          | `chevauchement de syllabes incompatible avec la syllabe précédente.`              |
-| Bornes de texte incohérentes              | `alignment.lines[0].syllables[0].text`           | `le texte de la syllabe ne correspond pas à ses bornes textStart/textEnd.`        |
-| `confidence` de syllabe manquante         | `alignment.lines[0].syllables[0].confidence`     | `doit être compris entre 0 et 1.`                                                 |
-| Durée du chart > audio (+ 0,05 s tolérés) | —                                                | `La partition annonce une durée de … s alors que l'audio décodé ne dure que … s.` |
+| Situation                              | Chemin affiché                                   | Extrait du message français                                                |
+| -------------------------------------- | ------------------------------------------------ | -------------------------------------------------------------------------- |
+| JSON mal formé                         | —                                                | `Le fichier de partition « … » n'est pas un JSON valide.`                  |
+| `schemaVersion` absent                 | `schemaVersion`                                  | `version de schéma absente (attendu : 1).`                                 |
+| `schemaVersion` différent              | `schemaVersion`                                  | `version de schéma non prise en charge (reçu : 2 ; attendu : 1).`          |
+| Clé inconnue (ex. `tempo`)             | `chart`                                          | `clé inconnue : « tempo ».`                                                |
+| `notes` absent                         | `notes`                                          | `doit être un tableau de notes.`                                           |
+| Note avec `end <= start`               | `notes[0].end`                                   | `la fin doit être strictement postérieure au début.`                       |
+| Note au-delà de la durée               | `notes[0].end`                                   | `la note se termine après la durée de la chanson (12.5 s).`                |
+| Notes non triées                       | `notes[1].start`                                 | `les notes cibles doivent être triées par temps de début croissant.`       |
+| `midi` hors bornes ou décimal          | `notes[0].midi`                                  | `doit être compris entre 0 et 127.` / `doit être un entier MIDI.`          |
+| Paroles non triées                     | `lyrics[1].start`                                | `les lignes de paroles doivent être triées par temps de début croissant.`  |
+| Mot avant sa ligne                     | `lyrics[0].words[0].start`                       | `le mot commence avant le début de sa ligne.`                              |
+| Mots non triés                         | `lyrics[0].words[1].start`                       | `les mots doivent être triés par heure de début croissante.`               |
+| `hz` nul ou négatif                    | `pitchCurve[0].hz`                               | `doit être strictement positif.`                                           |
+| Courbe F0 non triée                    | `pitchCurve[1].t`                                | `les points F0 doivent être triés par temps croissant.`                    |
+| `confidence` de note hors `[0, 1]`     | `notes[0].confidence`                            | `doit être compris entre 0 et 1.`                                          |
+| `confidence` hors `[0, 1]`             | `pitchCurve[0].confidence`                       | `doit être compris entre 0 et 1.`                                          |
+| Alignement avec `version` différente   | `alignment.version`                              | `version d'alignement non prise en charge (reçu : 2 ; attendu : 1).`       |
+| Note inexistante dans `noteIndices`    | `alignment.lines[0].syllables[0].noteIndices[0]` | `la note référencée n'existe pas (index 99 sur 7 notes).`                  |
+| Mélisme non consécutif                 | `alignment.lines[0].syllables[0].noteIndices[1]` | `un mélisme doit référencer des notes consécutives.`                       |
+| Mélisme incohérent                     | `alignment.lines[0].syllables[0].melisma`        | `indicateur de mélisme incohérent avec le nombre de notes référencées.`    |
+| Chevauchement incompatible de syllabes | `alignment.lines[0].syllables[1].start`          | `chevauchement de syllabes incompatible avec la syllabe précédente.`       |
+| Bornes de texte incohérentes           | `alignment.lines[0].syllables[0].text`           | `le texte de la syllabe ne correspond pas à ses bornes textStart/textEnd.` |
+| `confidence` de syllabe manquante      | `alignment.lines[0].syllables[0].confidence`     | `doit être compris entre 0 et 1.`                                          |
 
-## Fichier LRC (paroles optionnelles à l’import)
+## Fichier LRC (sous-titres obligatoires à l’import)
 
 Le LRC est analysé par `parseLrc`. Il peut être **standard** (une ligne horodatée par ligne) ou
 **enrichi** (mots horodatés par balises `<mm:ss.xx>`).
@@ -425,7 +424,7 @@ fautif :
 | LRC dépassant la durée (+ 0,05 s tolérés) | `Le fichier LRC contient des paroles au-delà de la durée de la chanson (… s pour une durée de … s).` |
 | LRC > 2 Mo                                | `Le fichier « … » dépasse la taille maximale autorisée de 2 Mo.`                                     |
 
-## Fichier SRT (paroles optionnelles à l’import)
+## Fichier SRT (sous-titres obligatoires à l’import)
 
 L’import de chanson accepte aussi un fichier **SRT** (`.srt`, 2 Mo maximum) à la place du LRC.
 Le parseur `src/song/srt.ts` accepte les numéros de séquence optionnels, les horodatages
@@ -447,9 +446,9 @@ erreur explicite.
 Deuxième ligne &amp; suite
 ```
 
-### Filtrage des paroles (SRT, LRC et assistant)
+### Filtrage des paroles (SRT et LRC)
 
-Toutes les paroles importées ou collées passent par `src/song/lyricsFilter.ts` : entités HTML
+Toutes les paroles importées passent par `src/song/lyricsFilter.ts` : entités HTML
 décodées, balises de style `<i>`, `<font …>`, `{\an8}` retirées en conservant le texte, séquences
 emoji complètes (ZWJ, skin tones, drapeaux, keycaps, sélecteurs de variation), pictogrammes et
 symboles décoratifs/mathématiques/monétaires, contrôles et caractères invisibles supprimés. Sont
@@ -473,13 +472,15 @@ lignes devenues vides sont retirées. Les règles détaillées et les exemples s
   d’exception ; `assertValidChart(input)` lève `ChartValidationError` avec la liste des chemins.
 - `parseLrc(text)` retourne `{ metadata, lines }` ou lève `LrcParseError` (ligne + extrait).
 - `parseSrt(text)` retourne `{ lines }` (avec `end`, texte filtré) ou lève `SrtParseError`.
-- `filterLyricsText`, `filterLyricsLines`, `parseSyncLines` et `exportSyncLrc` appliquent le
-  filtrage texte/ponctuation décrit ci-dessus et dans [`docs/import-srt-filtrage.md`](import-srt-filtrage.md).
-- À l’import, `parseChartFile`, `parseLrcFile`, `parseSrtFile` et `parseLyricsFile` ajoutent les
-  contrôles de taille, de type, de durée par rapport à l’audio décodé (tolérance de 0,05 s) et des
-  messages prêts à afficher.
-- Les trois exemples JSON complets (minimal, enrichi et aligné), les exemples LRC et l’exemple SRT de ce document sont extraits et validés par
+- `filterLyricsText` et `filterLyricsLines` appliquent le filtrage texte/ponctuation décrit
+  ci-dessus et dans [`docs/import-srt-filtrage.md`](import-srt-filtrage.md).
+- À l’import, `parseLrcFile`, `parseSrtFile` et `parseLyricsFile` ajoutent les contrôles de taille,
+  de type, de durée par rapport à l’audio décodé (tolérance de 0,05 s) et des messages prêts à
+  afficher.
+- La partition n’est plus fournie par l’utilisateur : `generateChartFromAudio` produit un objet
+  validé par `validateChart` depuis l’audio et les sous-titres, puis `buildFinalChart` applique le
+  titre et l’artiste saisis (voir [`docs/import-generation-locale.md`](import-generation-locale.md)).
+- Les trois exemples JSON complets (minimal, enrichi et aligné), les exemples LRC et l’exemple SRT
+  de ce document sont extraits et validés par
   [`src/song/chartFormatDocs.test.ts`](../src/song/chartFormatDocs.test.ts), afin que la
   documentation reste exécutable.
-- Un exemple minimal téléchargeable est fourni dans
-  [`public/exemple-chart.json`](../public/exemple-chart.json) et proposé par l’assistant d’import.

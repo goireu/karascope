@@ -20,7 +20,6 @@ const REQUIRED_FILES = [
   'sw.js',
   'manifest.webmanifest',
   'favicon.svg',
-  'exemple-chart.json',
   'icons/icon-192.png',
   'icons/icon-512.png',
   'icons/icon-maskable-512.png',

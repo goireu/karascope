@@ -23,13 +23,14 @@ Version **1.0.0** — voir [`CHANGELOG.md`](CHANGELOG.md).
   avec calcul local hors ligne, latence ajoutée nulle et repli si indisponible.
 - **Boucle A-B** : répétez un passage difficile avec points A/B, compte à rebours, retour avec
   fondu bref et raccourcis `A`/`B`/`X`.
-- **Assistant LRC tap-to-sync** : collez les paroles (filtrées automatiquement), tapez le début de
-  chaque ligne sur l’audio importé, ajustez, prévisualisez et enregistrez le LRC localement.
+- **Génération automatique de partition** : à l’import, la partition cible est calculée dans le
+  navigateur depuis l’audio et les sous-titres (F0, notes, alignement syllabique), avec progression
+  et annulation, sans backend ni modèle embarqué.
 - **Enregistrement local** : enregistrez votre voix pendant la session, écoutez et téléchargez le
   résultat depuis l’appareil, puis effacez-le après confirmation.
-- **Import local** : audio MP3/WAV/OGG (50 Mo max), paroles **LRC ou SRT** optionnelles (2 Mo max),
-  filtrage texte/ponctuation et partition `chart.json` obligatoire (2 Mo max), avec import MIDI
-  optionnel de la mélodie et assistant LRC.
+- **Import local simplifié** : audio MP3/WAV/OGG (50 Mo max) et sous-titres **LRC ou SRT**
+  obligatoires (2 Mo max), filtrage texte/ponctuation, puis génération automatique de la partition
+  dans le navigateur.
 - **Réglages par appareil** : micro, volume, sensibilité, latence, tolérance de justesse,
   comparaison d’octave, courbe d’origine, affichage du score et du résumé, contraste et mouvement
   réduit.
@@ -125,29 +126,28 @@ HTTP distant, le navigateur refuse le micro (message français dédié `INSECURE
 Dans **Import** (`/import`) :
 
 1. Déposez ou choisissez un fichier audio **MP3, WAV ou OGG** (50 Mo maximum), qui est décodé
-   localement pour vérifier sa durée.
-2. Ajoutez éventuellement un fichier de paroles **LRC** (standard ou enrichi) ou **SRT**
+   localement pour vérifier sa durée et fournir les échantillons PCM à l’analyse.
+2. Ajoutez obligatoirement un fichier de sous-titres **LRC** (standard ou enrichi) ou **SRT**
    (sous-titres `.srt`, horodatages `HH:MM:SS,mmm` ou point), 2 Mo maximum. Les erreurs LRC sont
    localisées par numéro de ligne et les SRT invalides (vide, timestamp invalide, aucun cue) sont
-   refusés avec un message clair. Les paroles importées ou collées sont **filtrées** pour ne
-   conserver que le texte et la ponctuation (emojis, symboles et balises retirés ; voir
-   [`docs/import-srt-filtrage.md`](docs/import-srt-filtrage.md)). Sans fichier, l’assistant
-   **tap-to-sync** permet de coller les paroles, de les horodater pendant la lecture de l’audio
-   (touche `T` ou bouton, écart minimal 0,05 s), d’ajuster par pas de 0,05 s, de prévisualiser puis
-   d’utiliser ou télécharger le `.lrc` filtré.
-3. Ajoutez obligatoirement une partition **`chart.json`** (2 Mo maximum). Un exemple minimal est
-   téléchargeable depuis l’écran d’import (`public/exemple-chart.json`).
-4. Vérifiez le titre et l’artiste, puis enregistrez : rien n’est écrit dans IndexedDB avant la
-   validation finale, et une annulation ne laisse pas de blob orphelin.
+   refusés avec un message clair. Les paroles sont **filtrées** pour ne conserver que le texte et
+   la ponctuation (emojis, symboles et balises retirés ; voir
+   [`docs/import-srt-filtrage.md`](docs/import-srt-filtrage.md)). Le titre et l’artiste sont
+   préremplis depuis les métadonnées LRC si elles existent, puis modifiables.
+3. Lancez la **génération automatique de la partition** : elle s’exécute dans le navigateur à
+   partir de l’audio et des sous-titres, avec progression, annulation et messages français clairs
+   en cas d’échec (audio silencieux, trop court, aucune voix détectée, etc.). Aucun fichier
+   `chart.json` n’est demandé : l’import se limite à l’audio et aux sous-titres. Détails, seuils et
+   limites :
+   [`docs/import-generation-locale.md`](docs/import-generation-locale.md).
+4. Vérifiez le résumé (durée, notes, alignement syllabique, aperçu des paroles), puis enregistrez :
+   rien n’est écrit dans IndexedDB avant la validation finale, et une annulation ne laisse pas de
+   blob orphelin.
 
-Le format complet des partitions, du LRC et du SRT — champs obligatoires, unités en **secondes
-flottantes** (jamais de millisecondes), notes MIDI 0–127, tri, exemples JSON/LRC/SRT complets,
-erreurs françaises fréquentes et règles exactes de filtrage — est documenté dans
+Le format des partitions générées ou existantes, du LRC et du SRT — champs obligatoires, unités en
+**secondes flottantes** (jamais de millisecondes), notes MIDI 0–127, tri, exemples JSON/LRC/SRT
+complets, erreurs françaises fréquentes et règles exactes de filtrage — est documenté dans
 [`docs/chart-format.md`](docs/chart-format.md) et [`docs/import-srt-filtrage.md`](docs/import-srt-filtrage.md).
-
-L’import **MIDI** optionnel de la mélodie (via `@tonejs/midi`, licence MIT) permet de remplacer
-les notes cibles à partir d’une piste non percussive, avec tempos, offset et aperçu ; le MIDI doit
-suivre le rythme de l’enregistrement.
 
 ### Session de chant
 
@@ -232,7 +232,7 @@ dans `public/demo/` :
 script ; aucun enregistrement ni interprétation sous droit d’auteur n’est inclus. Le détail figure
 dans [`public/demo/CREDITS.md`](public/demo/CREDITS.md). Aucune licence de code source n’est
 inventée ni déclarée pour le projet : les dépendances tierces conservent leurs licences
-respectives (par exemple `@tonejs/midi` en MIT).
+respectives (React et Zod sous licence MIT).
 
 ## Limites connues
 
@@ -249,6 +249,9 @@ respectives (par exemple `@tonejs/midi` en MIT).
   appareil Apple ; voir [`docs/safari-compatibilite.md`](docs/safari-compatibilite.md).
 - **Bibliothèque, import et PWA** : limites de quota, installation réelle, lecteurs d’écran et
   formats audio réels dans [`docs/bibliotheque-import-limites.md`](docs/bibliotheque-import-limites.md).
+- **Génération de partition dans le navigateur** : extraction monophonique déterministe, sensible
+  aux voix mixées, accompagnements riches, chœurs et instruments graves ; limites détaillées dans
+  [`docs/import-generation-locale.md`](docs/import-generation-locale.md).
 - **Session** : scénarios d’erreur et procédures manuelles dans
   [`docs/session-limites.md`](docs/session-limites.md) ; audit d’accessibilité dans
   [`docs/session-accessibility.md`](docs/session-accessibility.md).
@@ -341,9 +344,9 @@ src/
   session/   machine à états, contrôleur, paroles, géométrie du couloir, trace de voix,
              octave, justesse, score/combinaison, boucle A-B, transposition, Wake Lock,
              renderer Canvas, chargement de la démo
-  song/      types, validation de partition, parseurs LRC/SRT, filtre des paroles, moteur
-             tap-to-sync, démo
-  import/    validation audio/LRC/SRT/chart, détection de format, conversion MIDI
+  song/      types, validation de partition, parseurs LRC/SRT, filtre des paroles, démo
+  import/    validation audio/LRC/SRT, décodage PCM, FFT/F0, syllabation, alignement et
+             génération automatique de partition dans le navigateur
   library/   chargement de la bibliothèque et gestion du stockage
   pwa/       générateur de service worker, client de mise à jour
   storage/   IndexedDB des chansons, préférences locales, état d’onboarding
@@ -351,7 +354,7 @@ src/
 e2e/         tests Playwright (session, mobile, qualité, PWA hors-ligne), fixture WAV factice
 docs/        formats, limites, performances, accessibilité, compatibilité, matrice et publication
 scripts/     démo déterministe, fixture E2E, mesure de performance, plugin PWA, contrôles release
-public/      icônes PWA, manifeste, exemple de partition, démo « Au clair de la lune »
+public/      icônes PWA, manifeste, démo « Au clair de la lune »
 ```
 
 ## Tests et intégration continue
@@ -361,10 +364,11 @@ public/      icônes PWA, manifeste, exemple de partition, démo « Au clair de 
   `e2e/session-quality.spec.ts` (1024 px, zoom 200 %, contrastes, mouvement réduit),
   `e2e/mobile.spec.ts` (vue compacte, safe areas, paysage, DPR, latence mobile),
   `e2e/pwa-offline.spec.ts` (manifeste, précache, rechargement et lecture réseau coupé) et
-  `e2e/evolutions.spec.ts` (score, bilan, transposition, assistant LRC, boucle A-B, enregistrement
-  local et affichage optionnel du score et du résumé), `e2e/import-srt.spec.ts` (import SRT filtré
-  jusqu’à la session, erreurs SRT et non-régression LRC filtré) et `e2e/lyrics-alignment.spec.ts`
-  (import d’un chart aligné et de son LRC enrichi, affichage du résumé en session).
+  `e2e/evolutions.spec.ts` (score, bilan, transposition, boucle A-B, enregistrement local et
+  affichage optionnel du score et du résumé), `e2e/import-srt.spec.ts` (import audio + SRT/LRC
+  filtrés, génération automatique, absence des contrôles retirés, erreur sans voix et parcours
+  jusqu’à la session) et `e2e/lyrics-alignment.spec.ts` (génération depuis l’audio et un LRC
+  enrichi, affichage du résumé d’alignement en session).
 - Le workflow `.github/workflows/ci.yml` exécute sur chaque `push` et `pull_request` : `npm ci`,
   `typecheck`, `lint`, `format:check`, `npm test`, `build` et les tests E2E Chromium. Aucun secret
   n’est requis et aucun déploiement n’est déclenché.
@@ -375,6 +379,7 @@ public/      icônes PWA, manifeste, exemple de partition, démo « Au clair de 
 
 - [`docs/chart-format.md`](docs/chart-format.md) — format `chart.json`, LRC et SRT, exemples et erreurs.
 - [`docs/import-srt-filtrage.md`](docs/import-srt-filtrage.md) — import SRT, détection LRC/SRT, validation et règles exactes de filtrage des paroles (texte et ponctuation uniquement).
+- [`docs/import-generation-locale.md`](docs/import-generation-locale.md) — import simplifié audio + sous-titres, architecture de la génération dans le navigateur, erreurs, tests et limites.
 - [`docs/test-matrix-v1.md`](docs/test-matrix-v1.md) — matrice de tests manuels, protocole
   d’alignement et checklist de publication v1.0.
 - [`docs/publication-v1.md`](docs/publication-v1.md) — build statique, base, hébergement, HTTPS,
@@ -398,5 +403,5 @@ public/      icônes PWA, manifeste, exemple de partition, démo « Au clair de 
 - [`docs/lyrics-alignment.md`](docs/lyrics-alignment.md) — guide complet de l’alignement syllabique : syllabisation multilingue, aligneur déterministe, mélismes, exports `alignment.json`/`lyrics-aligned.lrc`, backend IA local optionnel avec repli, import et affichage.
 - [`docs/lyrics-alignment-validation.md`](docs/lyrics-alignment-validation.md) — rapport versionné du corpus synthétique d’alignement (11 cas), métriques, seuils, limites et critères non vérifiés ([JSON](docs/lyrics-alignment-validation.json)).
 - [`docs/alignment-backends.md`](docs/alignment-backends.md) — contrat du backend IA local optionnel, repli explicite et étude comparative.
-- [`docs/evolutions-v1.1.md`](docs/evolutions-v1.1.md) — score/combo, bilan, transposition, assistant LRC, boucle A-B, enregistrement local et critères non exécutés.
+- [`docs/evolutions-v1.1.md`](docs/evolutions-v1.1.md) — score/combo, bilan, transposition, boucle A-B, enregistrement local et critères non exécutés.
 - [`CHANGELOG.md`](CHANGELOG.md) — historique des versions.

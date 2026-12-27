@@ -11,13 +11,13 @@ checklist de relecture et les limites honnêtes de l’extraction automatique.
 
 ## 1. Sources possibles pour créer une partition
 
-| Source                                                                                                                              | Avantages                                                                                                           | Limites et points de vigilance                                                                                                                                                   |
-| ----------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Enregistrement personnel a cappella** (votre voix ou celle d’une personne autorisée, sans musique)                                | Voix isolée, donc extraction F0 et quantification les plus fiables ; vous maîtrisez les droits sur l’enregistrement | Qualité micro et justesse variables ; une reprise d’une œuvre existante reste soumise aux droits de l’œuvre et des paroles                                                       |
-| **Instrumental ou karaoké autorisé + voix de référence enregistrée par vous**                                                       | La mélodie guide est claire et synchronisée avec l’accompagnement final ; permet de séparer la voix de référence    | L’instrumental et la bande-son doivent être licenciés ou libres ; ne pas télécharger ni rediffuser une version non autorisée ; le rythme doit correspondre à l’audio final       |
-| **Fichier MIDI existant** importé dans Karascope (option Import) ou utilisé pour annoter une référence                              | Hauteurs, durées et tempo exacts ; aucune estimation de hauteur ; idéal quand la partition existe déjà              | Droits propres à l’arrangement MIDI ; les notes MIDI ne suivent pas forcément le phrasé ou le tempo réel de l’enregistrement ; l’audio final doit correspondre aux durées        |
-| **Enregistrement du domaine public ou sous licence libre** (démo « Au clair de la lune », œuvres dont vous avez vérifié la licence) | Utilisable dans le corpus local et parfois redistribuable si la licence le permet                                   | Vérifier séparément les droits de l’œuvre, des paroles, de l’arrangement et de l’enregistrement ; une œuvre du domaine public peut avoir un enregistrement récent encore protégé |
-| **Extraction automatique depuis un enregistrement autorisé** (voix isolée ou stem voix fourni)                                      | Accélère le brouillon de partition ; fournit `chart.json`, `f0.csv` et une courbe de confiance                      | Résultats à relire ; limites sur voix mixée, chœurs, fausses notes et instruments graves (voir section 7) ; les paroles alignées ne sont pas déduites automatiquement            |
+| Source                                                                                                                              | Avantages                                                                                                           | Limites et points de vigilance                                                                                                                                                                            |
+| ----------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Enregistrement personnel a cappella** (votre voix ou celle d’une personne autorisée, sans musique)                                | Voix isolée, donc extraction F0 et quantification les plus fiables ; vous maîtrisez les droits sur l’enregistrement | Qualité micro et justesse variables ; une reprise d’une œuvre existante reste soumise aux droits de l’œuvre et des paroles                                                                                |
+| **Instrumental ou karaoké autorisé + voix de référence enregistrée par vous**                                                       | La mélodie guide est claire et synchronisée avec l’accompagnement final ; permet de séparer la voix de référence    | L’instrumental et la bande-son doivent être licenciés ou libres ; ne pas télécharger ni rediffuser une version non autorisée ; le rythme doit correspondre à l’audio final                                |
+| **Partition existante créée par la CLI** (ou un outil compatible) pour valider le contrat `validateChart` ou annoter une référence  | Hauteurs, durées et tempo exacts ; aucune estimation de hauteur ; idéal quand la partition existe déjà              | L’application n’importe plus de fichier `chart.json` : l’écran Import génère la partition depuis l’audio et les sous-titres ; les notes d’une partition existante ne suivent pas forcément le phrasé réel |
+| **Enregistrement du domaine public ou sous licence libre** (démo « Au clair de la lune », œuvres dont vous avez vérifié la licence) | Utilisable dans le corpus local et parfois redistribuable si la licence le permet                                   | Vérifier séparément les droits de l’œuvre, des paroles, de l’arrangement et de l’enregistrement ; une œuvre du domaine public peut avoir un enregistrement récent encore protégé                          |
+| **Extraction automatique depuis un enregistrement autorisé** (voix isolée ou stem voix fourni)                                      | Accélère le brouillon de partition ; fournit `chart.json`, `f0.csv` et une courbe de confiance                      | Résultats à relire ; limites sur voix mixée, chœurs, fausses notes et instruments graves (voir section 7) ; les paroles alignées ne sont pas déduites automatiquement                                     |
 
 Quelle que soit la source, notez la provenance, les droits et les particularités de chaque extrait
 (comme dans [`tools/chart/corpus/manifest.json`](../tools/chart/corpus/manifest.json)). Ne
@@ -37,7 +37,7 @@ versionnez pas d’audio protégé : conservez-le localement ou ne versionnez qu
   que le dépôt indique ; ne supposez pas qu’une licence couvre les tiers. Les dépendances et poids
   tiers conservent leurs licences respectives : voir
   [`tools/chart/README.md`](../tools/chart/README.md) (Demucs MIT mais conditions des poids à
-  vérifier, CREPE/torchcrepe MIT, librosa ISC, `@tonejs/midi` MIT).
+  vérifier, CREPE/torchcrepe MIT, librosa ISC ; React et Zod MIT).
 - Lorsque vous créez une partition à partir d’une source autorisée, conservez les crédits dans le
   champ `credits` de `chart.json` et dans le fichier LRC si vous en utilisez un.
 
@@ -96,8 +96,8 @@ avoir utilisé le réseau de neurones. Pour un vrai enregistrement mixé, instal
 
 Dans `sortie/trois-notes-auto/` :
 
-- `chart.json` : partition conforme au schéma 1, prête pour l’import Karascope, avec confiance
-  optionnelle par note ;
+- `chart.json` : partition conforme au schéma 1 et au contrat `validateChart` de Karascope, avec
+  confiance optionnelle par note ;
 - `f0.csv` : courbe brute `t,hz,confiance` (pas de 25 ms par défaut) pour le diagnostic ;
 - `summary.json` : nombre de notes, durée, résolution et paramètres de quantification ;
 - `report.md` : rapport lisible des étapes, moteurs, replis et limites ;
@@ -125,10 +125,13 @@ Le `chart.json` obtenu contient `schemaVersion: 1`, `id: "melodie-trois-notes"`,
 
 ### 3.4 Vérifier la validation dans l’application
 
-1. Ouvrez Karascope, puis **Import**.
-2. Déposez l’audio correspondant (ou l’audio original si votre `chart.json` a été créé sur ce même
-   fichier), ajoutez `sortie/trois-notes-auto/chart.json` et éventuellement un fichier LRC.
-3. Vérifiez que la partition s’affiche sans erreur de validation, puis enregistrez.
+1. Le `chart.json` de la CLI est validé par le contrat de l’application (`validateChart`).
+2. Dans Karascope, ouvrez **Import** : l’écran ne demande plus de fichier `chart.json`. Déposez
+   l’audio (par exemple `melodie-trois-notes.wav`) et des sous-titres **LRC ou SRT obligatoires**,
+   confirmez le titre, puis lancez la génération automatique dans le navigateur.
+3. Vérifiez le résumé (durée, notes, alignement) et enregistrez ; la session utilise la partition
+   générée comme toute chanson de la bibliothèque. Voir
+   [`docs/import-generation-locale.md`](import-generation-locale.md).
 
 Le même contrat est vérifié automatiquement par
 [`src/song/extractionContract.test.ts`](../src/song/extractionContract.test.ts) : la CLI produit

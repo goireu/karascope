@@ -66,25 +66,26 @@ Précisions :
 
 ### Vérifications automatiques exécutées
 
-| Commande                           | Résultat attendu                                                | Résultat local du 24 décembre 2026                                          |
-| ---------------------------------- | --------------------------------------------------------------- | --------------------------------------------------------------------------- |
-| `npm run typecheck`                | 0 erreur                                                        | Réussi (0 erreur), 24/12/2026                                               |
-| `npm run lint`                     | 0 avertissement                                                 | Réussi (0 avertissement), 24/12/2026                                        |
-| `npm run format:check`             | Tous fichiers conformes                                         | Réussi (tous fichiers conformes), 24/12/2026                                |
-| `npm test`                         | Tous les tests Vitest verts                                     | 70 fichiers, 584 tests verts, 24/12/2026 (évolutions #59–#64 incluses)      |
-| `npm run build`                    | Build de production dans `dist/`                                | Réussi (`dist/`, 24/12/2026)                                                |
-| `npm run test:e2e`                 | Playwright Chromium : session, qualité, mobile, PWA, évolutions | 17 tests E2E verts (Chromium), 24/12/2026                                   |
-| `npm run verify:release`           | Bundle sans secret/fixture/source map                           | Réussi (16 fichiers, 4,95 Mo, base `/`), 24/12/2026                         |
-| `npm run check:reproducible`       | Deux builds identiques octet pour octet                         | Réussi (16 fichiers identiques), 24/12/2026                                 |
-| `npm run measure:session`          | 3 lectures, rapport JSON desktop/mobile                         | Desktop 60 fps / 0 frame > 33 ms ; mobile émulé 59,99 fps / 0 frame > 33 ms |
-| `npm run measure:transpose`        | Artefact comparatif avant/après accepté                         | Réussi : démo +2/−3/+6/−6 et tons 440 Hz, `docs/transpose-validation.json`  |
-| `python3 tools/chart/run_tests.py` | Suite Python stdlib verte                                       | 54 tests verts, 24/12/2026                                                  |
+| Commande                           | Résultat attendu                                            | Résultat local du 27 décembre 2026                                          |
+| ---------------------------------- | ----------------------------------------------------------- | --------------------------------------------------------------------------- |
+| `npm run typecheck`                | 0 erreur                                                    | Réussi (0 erreur), 24/12/2026                                               |
+| `npm run lint`                     | 0 avertissement                                             | Réussi (0 avertissement), 24/12/2026                                        |
+| `npm run format:check`             | Tous fichiers conformes                                     | Réussi (tous fichiers conformes), 24/12/2026                                |
+| `npm test`                         | Tous les tests Vitest verts                                 | 74 fichiers, 629 tests verts, 27/12/2026 (#79 inclus)                       |
+| `npm run build`                    | Build de production dans `dist/`                            | Réussi (`dist/`, 27/12/2026)                                                |
+| `npm run test:e2e`                 | Playwright Chromium : session, qualité, mobile, PWA, import | 20 tests E2E verts (Chromium), 27/12/2026                                   |
+| `npm run verify:release`           | Bundle sans secret/fixture/source map                       | Réussi (15 fichiers, 4,94 Mo, base `/`), 27/12/2026                         |
+| `npm run check:reproducible`       | Deux builds identiques octet pour octet                     | Réussi (15 fichiers identiques), 27/12/2026                                 |
+| `npm run measure:session`          | 3 lectures, rapport JSON desktop/mobile                     | Desktop 60 fps / 0 frame > 33 ms ; mobile émulé 59,99 fps / 0 frame > 33 ms |
+| `npm run measure:transpose`        | Artefact comparatif avant/après accepté                     | Réussi : démo +2/−3/+6/−6 et tons 440 Hz, `docs/transpose-validation.json`  |
+| `python3 tools/chart/run_tests.py` | Suite Python stdlib verte                                   | 143 tests verts, 27/12/2026                                                 |
 
 > Les compteurs exacts et les sorties finales sont consignés dans le rapport de livraison de
 > l’épopée #5 et dans `CHANGELOG.md`. Cette matrice ne doit pas être cochée sur la base d’un seul
 > test unitaire. Les évolutions #59–#64 sont détaillées dans
-> [`evolutions-v1.1.md`](evolutions-v1.1.md) ; leurs critères matériels/navigateurs réels restent
-> explicitement non cochés.
+> [`evolutions-v1.1.md`](evolutions-v1.1.md) ; l’import simplifié #79 et la génération locale de
+> partition sont détaillés dans [`import-generation-locale.md`](import-generation-locale.md).
+> Leurs critères matériels/navigateurs réels restent explicitement non cochés.
 
 ## 3. Scénarios manuels détaillés
 
@@ -153,21 +154,29 @@ consécutifs**.
 **Statut** : Non exécuté sur matériel réel. Les seuils et la classification sont testés
 unitairement (`src/audio/latency.test.ts`, `src/audio/interactiveCalibration.test.ts`).
 
-### S4 — Import audio, LRC et partition
+### S4 — Import audio et sous-titres, génération automatique de partition
 
-1. Ouvrir `/import`, déposer un WAV/MP3/OGG valide de moins de 50 Mo.
+1. Ouvrir `/import`, vérifier qu’aucun champ de partition `chart.json`, d’import MIDI ou
+   d’assistant de synchronisation manuelle n’est présent. Sans audio, « Suivant » est bloqué avec
+   une mention explicite que l’audio est obligatoire.
+2. Déposer un WAV/MP3/OGG valide de moins de 50 Mo.
    - Attendu : décodage local, durée affichée.
-2. Déposer un fichier `chart.json` valide (voir [`chart-format.md`](chart-format.md)) et vérifier
-   le résumé, le titre et l’artiste.
-3. Ajouter un LRC standard puis un LRC enrichi avec mots ; vérifier l’aperçu et les timestamps.
-4. Tester successivement : JSON mal formé, `schemaVersion` ≠ 1, note après la durée, notes non
-   triées, LRC avec horodatage invalide ou dépassant la durée, audio > 50 Mo.
-   - Attendu : message français localisé, rien n’est enregistré dans IndexedDB.
-5. Annuler en cours d’import puis vérifier **Stockage** : aucun blob orphelin.
-6. Enregistrer une chanson valide, la retrouver sur **Accueil**, la lancer puis la supprimer avec
-   confirmation.
+3. À l’étape 2, vérifier que les sous-titres sont obligatoires : sans fichier, la génération est
+   bloquée. Ajouter un LRC standard puis un LRC enrichi ou un SRT ; vérifier le filtrage
+   texte + ponctuation (emojis et balises retirés), l’aperçu des lignes et le préremplissage
+   titre/artiste depuis les métadonnées LRC.
+4. Lancer la génération : vérifier la barre de progression, le message de phase et le bouton
+   d’annulation. Annuler puis relancer ; en cas de succès, vérifier le résumé (durée, notes,
+   alignement syllabique) puis enregistrer et retrouver la chanson sur **Accueil**, la lancer et
+   la supprimer avec confirmation.
+5. Tester des cas d’échec : LRC avec horodatage invalide ou dépassant la durée, SRT invalide,
+   audio > 50 Mo, audio silencieux, audio de moins de 0,5 s, audio sans voix détectable.
+   - Attendu : message français localisé ou erreur de génération claire avec action Réessayer,
+     rien n’est enregistré dans IndexedDB et la session n’est pas modifiée.
+6. Annuler en cours d’import puis vérifier **Stockage** : aucun blob orphelin.
 
-**Statut** : Couvert automatiquement avec fichiers simulés/fixtures ; **à refaire** avec de vrais
+**Statut** : Couvert automatiquement avec PCM/fixtures et Chromium headless (voir
+[`docs/import-generation-locale.md`](import-generation-locale.md)) ; **à refaire** avec de vrais
 MP3/OGG et de vrais fichiers utilisateur sur chaque navigateur cible.
 
 ### S5 — Mode hors-ligne et PWA

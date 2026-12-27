@@ -19,7 +19,8 @@ class DocumentationTests(unittest.TestCase):
         self.assertIn("sources possibles", lowered)
         self.assertIn("enregistrement personnel a cappella", lowered)
         self.assertIn("instrumental ou karaoké", lowered)
-        self.assertIn("fichier midi", lowered)
+        self.assertIn("sous-titres", lowered)
+        self.assertIn("génération automatique", lowered)
         self.assertIn("avantages", lowered)
         self.assertIn("limites", lowered)
         # Droits explicites.

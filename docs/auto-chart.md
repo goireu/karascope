@@ -1,7 +1,7 @@
 # Création automatique de partition (`auto-chart`) : guide d’installation, d’usage et de limites
 
 Ce guide s’adresse aux personnes qui veulent transformer un enregistrement **autorisé** en
-partition `chart.json` importable dans Karascope, avec la commande locale **`auto-chart`** de
+partition `chart.json` conforme au contrat de Karascope, avec la commande locale **`auto-chart`** de
 [`tools/chart`](../tools/chart/README.md). Tout reste **local-first** : aucun compte, aucun envoi
 de fichier et aucun service externe. Le pipeline vit hors du bundle web et n’est jamais copié dans
 `dist/`.
@@ -153,8 +153,7 @@ progression `[1/4]` à `[4/4]` est lisible hors terminal interactif, sans séque
 - **librosa / pYIN** : **ISC** (équipe librosa) ; implémentation pYIN d’origine : Mauch & Dixon
   (2014).
 - Aucun de ces paquets, poids ou modèles n’est embarqué dans ce dépôt ni dans le bundle web. Les
-  dépendances npm de l’application conservent leurs licences respectives (par exemple
-  `@tonejs/midi` en MIT).
+  dépendances npm de l’application conservent leurs licences respectives (React et Zod en MIT).
 
 ### Droits sur les audios et paroles
 
@@ -267,13 +266,19 @@ Le `summary.json` indique `resolutionMs: 25.0`, `frames: 120`, `voicedFrames: 10
 
 ### Importer dans Karascope
 
+Depuis #79, l’écran **Import** de Karascope n’accepte plus de fichier `chart.json` : il demande
+l’audio et des sous-titres LRC/SRT obligatoires, puis génère la partition localement dans le
+navigateur (voir [`docs/import-generation-locale.md`](../docs/import-generation-locale.md)).
+Pour obtenir une chanson dans l’application à partir du même extrait :
+
 1. Ouvrez Karascope dans un navigateur récent, puis **Import**.
 2. Ajoutez l’audio correspondant (`melodie-trois-notes.wav` ou votre propre audio synchronisé) et
-   le fichier `sortie/trois-notes-auto/chart.json`, puis éventuellement un LRC autorisé.
-3. Vérifiez que la partition s’affiche sans erreur de validation, contrôlez titre/artiste/crédits,
-   puis enregistrez localement : rien n’est envoyé sur le réseau.
+   un fichier LRC/SRT autorisé.
+3. Vérifiez le titre et l’artiste, lancez la génération automatique, contrôlez le résumé puis
+   enregistrez localement : rien n’est envoyé sur le réseau.
 
-Le même contrat est vérifié automatiquement par `validateChart` dans
+Le `chart.json` produit par la CLI reste un artefact validé par le même contrat `validateChart`
+que l’application, vérifié automatiquement dans
 [`src/song/extractionContract.test.ts`](../src/song/extractionContract.test.ts) et par le miroir
 Python de la CLI. Les champs optionnels `confidence` par note et `pitchCurve` sont documentés dans
 [`docs/chart-format.md`](chart-format.md).
@@ -338,7 +343,7 @@ notes et instruments graves.
 | `Grille de quantification invalide (… ms)`                               | `--grid-ms` entre 1 et 4 ms ou > 1000 ms                        | Laisser `0` pour désactiver ou choisir entre 5 et 1000 ms (ex. `25` ou `50`).                                                    |
 | `Le dossier de sortie est invalide`                                      | `--out` pointe sur un fichier existant                          | Choisir un dossier ou supprimer le fichier.                                                                                      |
 | `--separation provided exige --stem <fichier.wav>.`                      | Mode `provided` sans stem                                       | Ajouter `--stem voix.wav` (ou retirer `provided`).                                                                               |
-| `Partition importée refusée`                                             | Clé inconnue, notes hors durée, `end <= start`, JSON invalide   | Comparer le message avec [`docs/chart-format.md`](chart-format.md) et corriger les chemins signalés.                             |
+| `Partition refusée par validateChart`                                    | Clé inconnue, notes hors durée, `end <= start`, JSON invalide   | Comparer le message avec [`docs/chart-format.md`](chart-format.md) et corriger les chemins signalés.                             |
 | Traitement long ou mémoire insuffisante                                  | Fichier long ou backend neuronal sur CPU                        | Utiliser `--segment-seconds` adapté, libérer de la mémoire, réduire le modèle ou traiter par extraits.                           |
 
 ## 9. Limites manuelles et critères non vérifiables ici

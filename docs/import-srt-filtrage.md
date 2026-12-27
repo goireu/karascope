@@ -1,14 +1,17 @@
 # Import SRT et filtrage des paroles
 
-Cette évolution ajoute l’import de paroles au format **SRT** à côté du **LRC**, et applique un
-filtrage déterministe à toutes les paroles importées ou collées : **texte et ponctuation
-uniquement**. Aucune requête réseau, aucune dépendance supplémentaire et aucune modification du
-format `chart.json` ne sont nécessaires.
+L’import accepte des sous-titres au format **SRT** à côté du **LRC**, et applique un filtrage
+déterministe à toutes les paroles importées : **texte et ponctuation uniquement**. Depuis #79, ces
+sous-titres sont **obligatoires** avec l’audio et servent aussi à générer et aligner la partition
+dans le navigateur (voir [`docs/import-generation-locale.md`](import-generation-locale.md)).
+Aucune requête réseau, aucune dépendance supplémentaire et aucune modification du format
+`chart.json` ne sont nécessaires.
 
 ## 1. Import de paroles LRC ou SRT
 
-Dans **Import** (`/import`), l’étape 2 accepte un fichier de paroles optionnel `.lrc` ou `.srt`
-(2 Mo maximum). Le sélecteur de fichier expose
+Dans **Import** (`/import`), l’étape 2 exige un fichier de sous-titres `.lrc` ou `.srt`
+(obligatoire, 2 Mo maximum) avant de lancer la génération automatique de la partition. Le
+sélecteur de fichier expose
 `accept=".lrc,.srt,text/plain,application/x-subrip,application/srt"`, avec libellés et aide en
 français.
 
@@ -68,8 +71,8 @@ Erreurs explicites (`SrtParseError` puis `SRT_INVALID` à l’import) sans plant
 
 Le moteur pur `src/song/lyricsFilter.ts` expose `filterLyricsText`, `filterLyricsTextLines`,
 `filterLyricsLines`, `decodeHtmlEntities` et `stripLyricsStyleTags`. Il est utilisé par SRT, LRC
-(lignes et mots), l’assistant tap-to-sync (collage et export `.lrc`), la conversion SRT → LRC et le
-chargement de session (y compris les paroles intégrées à `chart.json`).
+(lignes et mots), la conversion SRT → LRC, le chargement de session et la génération de partition
+(y compris les paroles intégrées à `chart.json`).
 
 Pipeline, dans cet ordre :
 
@@ -117,13 +120,13 @@ légitime ne sont jamais supprimés.
   filtrés. Les lignes devenues vides sont ignorées sans casser l’ordre ni les horodatages.
 - **SRT importé** : conversion en LRC filtré pour `lrcText` et conservation des lignes complètes
   (dont `end`) dans `lyricsLines` (IndexedDB, sans changement de version de base).
-- **Assistant tap-to-sync** : `parseSyncLines` filtre le texte collé (lignes emoji supprimées),
-  la prévisualisation est filtrée et `exportSyncLrc` filtre à nouveau lignes et métadonnées avant
-  le `.lrc` téléchargé ou appliqué.
+- **Génération automatique** : les lignes filtrées alimentent `lyrics` et l’alignement syllabique
+  de la partition générée dans le navigateur ; l’aperçu, le résumé et le stockage n’exposent jamais
+  les emojis ni les balises retirées.
 - **Session** : `loadSessionSong` utilise en priorité les lignes stockées filtrées `lyricsLines`,
   sinon le LRC analysé filtré, sinon les paroles de `chart.json` filtrées.
-- **Accessibilité** : aide sous le champ de paroles et sous le textarea de l’assistant, erreurs en
-  `role="alert"` en français, aucun mouvement ajouté.
+- **Accessibilité** : aide sous le champ de sous-titres, erreurs en `role="alert"` en français,
+  aucun mouvement ajouté.
 
 ## 4. Tests
 
@@ -132,13 +135,12 @@ légitime ne sont jamais supprimés.
   chiffres, invisibles, espaces/lignes vides, lignes entièrement emoji, lignes typées horodatées.
 - `src/song/srt.test.ts` : SRT standard, variantes de timestamps, BOM/CRLF, multi-lignes, réglages,
   entrées vides, chevauchements/ordre, conversion LRC relue par `parseLrc`, erreurs explicites.
-- `src/song/lrc.test.ts` et `src/song/lrcSync.test.ts` : non-régression LRC, filtrage des lignes,
-  mots et export assistant.
-- `src/import/import.test.ts`, `src/app/pages/ImportPage.test.tsx`,
-  `src/app/pages/ImportLrcAssistant.test.tsx`, `src/session/songLoader.test.ts` : validation,
-  détection, persistance des fins SRT, rechargement session, erreurs et assistant.
-- `e2e/import-srt.spec.ts` : parcours Chromium import SRT filtré jusqu’à la session, SRT invalide
-  et non-régression LRC filtré.
+- `src/song/lrc.test.ts` : non-régression LRC et filtrage des lignes et mots.
+- `src/import/import.test.ts`, `src/import/autoChart.test.ts`,
+  `src/app/pages/ImportPage.test.tsx`, `src/session/songLoader.test.ts` : validation, détection,
+  persistance des fins SRT, rechargement session, génération alignée et erreurs.
+- `e2e/import-srt.spec.ts` : parcours Chromium audio + SRT filtré puis génération jusqu’à la
+  session, SRT invalide, non-régression LRC filtré et erreur d’extraction sans voix.
 
 ## 5. Limites connues
 

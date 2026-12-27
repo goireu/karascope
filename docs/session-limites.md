@@ -45,7 +45,6 @@ poste équipé.
 | Score sans voix fiable / silences prévus  | Score neutre, combo conservé sur silence, erreur ou note manquée remet le combo à zéro                                                                  | `scoring.test.ts`, `SessionEvolution.test.tsx`                                                        |
 | Fin de chanson sans voix fiable           | Message explicite, statistiques `—`, aucun passage difficile ni score trompeur                                                                          | `SessionEvolution.test.tsx`                                                                           |
 | Transposition indisponible ou en échec    | Message français, transposition désactivée, session jouable à la tonalité d’origine                                                                     | `SessionEvolution.test.tsx`, `transportTranspose.test.ts`                                             |
-| Assistant LRC : audio sans parole / oubli | État vide ou lignes restantes claires, export et application bloqués tant que tout n’est pas horodaté                                                   | `ImportLrcAssistant.test.tsx`, `lrcSync.test.ts`                                                      |
 | Boucle A-B : B avant A / A après B        | Refus avec message clair, aucun point invalide conservé                                                                                                 | `SessionEvolution.test.tsx`, `abLoop.test.ts`                                                         |
 | Boucle A-B : pause, recherche, effacement | Annulation cohérente du compte à rebours, lecture normale depuis la position ou la cible                                                                | `SessionEvolution.test.tsx`                                                                           |
 | Enregistrement : pause, fin, micro perdu  | Arrêt automatique, résultat local si des données existent, aucun fichier vide sinon                                                                     | `SessionEvolution.test.tsx`, `recording.test.ts`                                                      |
@@ -61,7 +60,5 @@ poste équipé.
 2. **Boucle A-B et transposition en lecture réelle** : vérifier à l’oreille l’absence de clic au
    retour A et lors d’un changement de transposition pendant la lecture, sur plusieurs navigateurs
    et formats audio.
-3. **Assistant LRC avec un vrai enregistrement** : vérifier l’alignement perçu des lignes après
-   pause/recherche et le rendu du `.lrc` exporté dans Session.
-4. **Formats `MediaRecorder` réels** : vérifier `.webm`, `.ogg` et `.m4a` sur Chrome, Firefox et
+3. **Formats `MediaRecorder` réels** : vérifier `.webm`, `.ogg` et `.m4a` sur Chrome, Firefox et
    Safari/iOS (non disponibles dans cet environnement).

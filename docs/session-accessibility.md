@@ -33,8 +33,7 @@ headless, Playwright) et `npm test` (Vitest / Testing Library).
   `B`, en plus de la couleur ; compte à rebours textuel dans le transport et sur le couloir.
 - **Enregistrement (#64)** : indicateur textuel `● REC` et phrase « Enregistrement en cours »,
   statut « Prêt à écouter », note de confidentialité, erreurs en `role="alert"`, confirmation
-  d’effacement dans une modale accessible. L’assistant LRC (#62) signale la ligne active par le
-  texte « active », un fond et une bordure, et expose le raccourci `T`.
+  d’effacement dans une modale accessible.
 - **Statut** : libellé français (« Prêt à chanter », « Lecture en cours », etc.) et attribut
   `data-session-status` ; le code technique reste visible à côté.
 
@@ -62,8 +61,7 @@ de justesse) : tous ≥ 4,5:1.
 - `Espace` bascule lecture/pause (ou Rejouer depuis `ended`), `←`/`→` déplacent de ±5 s, `R`
   recommence, `A`/`B` définissent les points de boucle et `X` l’efface ; ces raccourcis sont
   ignorés dans les champs de saisie, les contrôles natifs et lorsque `Ctrl`/`Meta`/`Alt` est
-  enfoncé. Les boutons portent `aria-keyshortcuts`. Dans l’assistant LRC, `T` horodate la ligne
-  suivante hors champs de saisie.
+  enfoncé. Les boutons portent `aria-keyshortcuts`.
 - Le bouton principal, « Recommencer », la barre de progression (libellé « Position de lecture »),
   le sélecteur d’octave, la case courbe, le curseur de tolérance (« Zone juste (±N cents) ») et
   tous les liens sont atteignables dans un ordre logique.

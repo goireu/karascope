@@ -1,9 +1,10 @@
 # Évolutions après la v1.0 (#59 à #64)
 
-Cette épopée ajoute six évolutions locales et optionnelles à la session de chant et à l’import.
+Cette épopée ajoute des évolutions locales et optionnelles à la session de chant et à l’import.
 Aucune ne crée de compte, n’envoie de requête réseau vers un tiers, n’ajoute de classement en
 ligne et aucune n’altère le fonctionnement standard de la session lorsqu’elle est désactivée ou
-indisponible.
+indisponible. L’assistant de synchronisation manuelle initialement prévu a été retiré avec
+l’import simplifié (#79) : les sous-titres horodatés sont désormais obligatoires à l’import.
 
 ## Affichage optionnel du score et du résumé (#59, #60)
 
@@ -85,30 +86,7 @@ indisponible.
   reste un algorithme maison hors ligne, sans garantie de qualité studio sur polyphonie complexe ni
   de coût CPU sur mobile bas de gamme.
 
-## 4. Assistant de synchronisation LRC (tap-to-sync) (#62)
-
-- Accessible depuis l’étape 2 de l’import (`/import`) après validation de l’audio :
-  « Ouvrir l’assistant tap-to-sync » (`src/app/import/LrcSyncAssistant.tsx`).
-- Moteur pur `src/song/lrcSync.ts` :
-  - collage d’un texte → lignes ordonnées non vides (tags de métadonnées et horodatages existants
-    retirés) ;
-  - chaque tap horodate la première ligne non horodatée avec **l’horloge de l’audio**
-    (`audio.currentTime`, pas un compteur d’interface) ;
-  - horodatages quantifiés aux centièmes, jamais négatifs, bornés à la durée ;
-  - taps rapides acceptés sans blocage grâce à un **écart minimal de 0,05 s** (décalage automatique) ;
-  - ajustement fin par pas documenté de **0,05 s** (boutons −/+), borné entre les lignes voisines
-    et la durée ;
-  - prévisualisation : la ligne active (dernier horodatage ≤ position de lecture) est mise en
-    évidence par un libellé « active », un fond et une bordure, pas seulement la couleur ;
-  - export au format `[mm:ss.xx]` avec métadonnées, refus d’export si une ligne n’est pas horodatée,
-    relu sans erreur par `parseLrc` ;
-  - raccourci clavier `T` (hors champs de saisie) pour taper la ligne suivante.
-- **Enregistrement** : « Utiliser ce LRC » valide la durée via le contrôleur d’import existant,
-  remplit le fichier LRC et la chanson est persistée dans IndexedDB avec les autres imports ;
-  « Annuler » ferme l’assistant sans modifier le LRC existant et le réinitialise à la réouverture.
-  Un audio sans parole / un texte vide affiche un état explicite et bloque l’export.
-
-## 5. Boucle A-B (#63)
+## 4. Boucle A-B (#63)
 
 - Contrôles dans le transport : **Définir A**, **Définir B**, **Effacer la boucle**, avec les
   raccourcis dédiés `A`, `B`, `X` (inactifs dans les champs de saisie et avec `Ctrl`/`Meta`/`Alt`).
@@ -128,7 +106,7 @@ indisponible.
 - **Repères non colorés** : sur le couloir, A = triangle + trait continu, B = carré + pointillés,
   avec lettres `A`/`B` et libellés accessibles.
 
-## 6. Enregistrement local de la performance (#64)
+## 5. Enregistrement local de la performance (#64)
 
 - Panneau **Enregistrer ma voix** dans la session (`src/app/session/RecordingPanel.tsx`), actif
   uniquement en lecture et quand `MediaRecorder` est disponible.
@@ -156,15 +134,15 @@ indisponible.
 
 ## 7. Import SRT et filtrage des paroles
 
-- L’étape 2 de l’import accepte désormais un fichier `.srt` en plus du `.lrc` (voir
-  [`docs/import-srt-filtrage.md`](import-srt-filtrage.md) pour le format, la détection
+- L’étape 2 de l’import accepte un fichier `.srt` en plus du `.lrc` (tous deux obligatoires depuis
+  #79 ; voir [`docs/import-srt-filtrage.md`](import-srt-filtrage.md) pour le format, la détection
   extension/contenu, les erreurs et les règles exactes de filtrage).
 - Le parseur `src/song/srt.ts` gère numéros optionnels, timestamps virgule/point, réglages ignorés,
   texte multi-lignes, entrées vides, BOM/CRLF, chevauchements et tri stable ; les fins de cue sont
   conservées dans `lyricsLines` (IndexedDB) en plus de la conversion LRC filtrée.
-- Le moteur pur `src/song/lyricsFilter.ts` filtre toutes les paroles importées ou collées (SRT,
-  LRC lignes/mots, assistant tap-to-sync et son export `.lrc`, chargement de session) pour ne garder
-  que texte et ponctuation Unicode : emojis composés, pictogrammes, symboles décoratifs/mathématiques,
+- Le moteur pur `src/song/lyricsFilter.ts` filtre toutes les paroles importées (SRT, LRC
+  lignes/mots, chargement de session et génération de partition) pour ne garder que texte et
+  ponctuation Unicode : emojis composés, pictogrammes, symboles décoratifs/mathématiques,
   contrôles/invisibles et balises de style retirés, entités HTML décodées, lignes vides supprimées.
 - Parcours E2E Chromium dédié : `e2e/import-srt.spec.ts`.
 

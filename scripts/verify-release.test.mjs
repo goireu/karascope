@@ -9,7 +9,6 @@ const REQUIRED_FILES = {
   'sw.js': null,
   'manifest.webmanifest': null,
   'favicon.svg': '<svg xmlns="http://www.w3.org/2000/svg"></svg>',
-  'exemple-chart.json': '{}',
   'icons/icon-192.png': 'png',
   'icons/icon-512.png': 'png',
   'icons/icon-maskable-512.png': 'png',

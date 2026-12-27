@@ -396,10 +396,12 @@ les limites sont dans [`docs/lyrics-alignment-validation.md`](lyrics-alignment-v
 - Le `chart.json` aligné reste un schéma `1` optionnel : `validateChart` valide `alignment` avec
   les mêmes règles strictes que le miroir Python, et `loadSessionSong` expose `alignment` sans
   casser les charts existants (champ absent ignoré).
-- L’étape **Import** affiche dès la validation du chart un résumé français
-  (« Alignement syllabique : N ligne(s), M syllabe(s), K mélisme(s). ») puis le reprend dans le
-  récapitulatif avant enregistrement local ; la **Session** affiche le même résumé
-  (`session-alignment-summary`) sous le titre, sans ajouter de dépendance ni de Python au bundle.
+- L’étape **Import** génère la partition localement depuis l’audio et les sous-titres (les
+  sous-titres sont désormais obligatoires et aucun fichier `chart.json` n’est demandé), puis
+  affiche dans le résumé un libellé français
+  (« Alignement syllabique : N ligne(s), M syllabe(s), K mélisme(s). ») avant l’enregistrement
+  local ; la **Session** affiche le même résumé (`session-alignment-summary`) sous le titre, sans
+  ajouter de dépendance ni de Python au bundle.
 - Le fichier `lyrics-aligned.lrc` produit par la CLI est relisible par `parseLrc` (métadonnées
   `[ti]`/`[ar]`/`[offset]`, balises de mots `<mm:ss.xxx>`) et peut être importé à la place d’un
   LRC standard ; le détail syllabique et les mélismes restent dans `chart.json`/`alignment.json`.
@@ -413,10 +415,11 @@ les limites sont dans [`docs/lyrics-alignment-validation.md`](lyrics-alignment-v
 
 Parcours vérifiés automatiquement : tests Python du corpus, des métriques, de la régénération et
 de la CLI (`tools/chart/tests/test_alignment_evaluation.py`) ; contrat TypeScript CLI →
-`validateChart` → chargement et import (`src/song/alignmentContract.test.ts`) ; helpers et écrans
-(`src/session/alignment.test.ts`, `src/app/pages/ImportPage.test.tsx`,
-`src/app/pages/SessionPage.test.tsx`) ; parcours Chromium d’import d’un chart aligné et de son LRC
-enrichi avec affichage du résumé en session (`e2e/lyrics-alignment.spec.ts`).
+`validateChart` → chargement (`src/song/alignmentContract.test.ts`, plus génération navigateur dans
+`src/import/autoChart.test.ts`) ; helpers et écrans (`src/session/alignment.test.ts`,
+`src/app/pages/ImportPage.test.tsx`, `src/app/pages/SessionPage.test.tsx`) ; parcours Chromium de
+génération depuis un audio et son LRC enrichi avec affichage du résumé en session
+(`e2e/lyrics-alignment.spec.ts`).
 
 ### Limites et critères non vérifiés
 
