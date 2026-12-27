@@ -202,7 +202,10 @@ export function HomePage({ storageFactory, storageManager }: LibrarySectionProps
           <li className="step-card">
             <span className="step-card__number">01</span>
             <h3>Choisir une chanson</h3>
-            <p>La bibliothèque locale et l’assistant d’import audio, LRC/SRT et partition.</p>
+            <p>
+              La bibliothèque locale et l’import audio + sous-titres avec partition générée
+              automatiquement.
+            </p>
           </li>
           <li className="step-card">
             <span className="step-card__number">02</span>

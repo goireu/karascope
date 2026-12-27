@@ -1,6 +1,6 @@
 /** Taille maximale acceptée pour un fichier audio importé : 50 Mo. */
 export const MAX_AUDIO_BYTES = 50 * 1024 * 1024;
-/** Taille maximale acceptée pour un fichier texte (paroles LRC/SRT ou partition) : 2 Mo. */
+/** Taille maximale acceptée pour un fichier de paroles LRC/SRT : 2 Mo. */
 export const MAX_TEXT_BYTES = 2 * 1024 * 1024;
 
 const ALLOWED_AUDIO_EXTENSIONS = ['.mp3', '.wav', '.ogg'] as const;
@@ -19,14 +19,13 @@ export type ImportErrorCode =
   | 'AUDIO_FORMAT'
   | 'AUDIO_UNDECODABLE'
   | 'TEXT_TOO_LARGE'
-  | 'CHART_INVALID'
-  | 'CHART_TOO_LONG'
   | 'LRC_INVALID'
   | 'LRC_TOO_LONG'
   | 'SRT_INVALID'
   | 'SRT_TOO_LONG'
   | 'LYRICS_FORMAT'
-  | 'TITLE_REQUIRED';
+  | 'TITLE_REQUIRED'
+  | 'FINAL_CHART_INVALID';
 
 /** Erreur d'import avec message français prêt à afficher. */
 export class ImportValidationError extends Error {
@@ -41,6 +40,10 @@ export class ImportValidationError extends Error {
 
 export interface DecodedAudio {
   duration: number;
+  /** Échantillons mono -1..1 fournis par le décodeur par défaut (optionnel pour les tests). */
+  samples?: Float32Array;
+  /** Fréquence d'échantillonnage des échantillons fournis. */
+  sampleRate?: number;
 }
 
 export type AudioDecoder = (file: Blob) => Promise<DecodedAudio>;
@@ -50,6 +53,10 @@ export interface AudioFileInfo {
   size: number;
   mimeType: string;
   duration: number;
+  /** Échantillons mono décodés, utilisés par la génération automatique de partition. */
+  samples?: Float32Array;
+  /** Fréquence d'échantillonnage des échantillons décodés. */
+  sampleRate?: number;
 }
 
 function extensionOf(fileName: string): string {
@@ -103,7 +110,32 @@ async function defaultDecodeAudio(file: Blob): Promise<DecodedAudio> {
   try {
     const data = await file.arrayBuffer();
     const buffer = await context.decodeAudioData(data);
-    return { duration: buffer.duration };
+    const length = Math.max(0, Math.floor(buffer.length));
+    const sampleRate = buffer.sampleRate;
+    const channels = Math.max(0, Math.floor(buffer.numberOfChannels));
+    let samples: Float32Array | undefined;
+    if (length > 0 && channels > 0 && Number.isFinite(sampleRate) && sampleRate > 0) {
+      const mixed = new Float32Array(length);
+      for (let channelIndex = 0; channelIndex < channels; channelIndex += 1) {
+        const channel = buffer.getChannelData(channelIndex);
+        const count = Math.min(length, channel.length);
+        for (let index = 0; index < count; index += 1) {
+          mixed[index] = (mixed[index] ?? 0) + (channel[index] ?? 0);
+        }
+      }
+      if (channels > 1) {
+        const scale = 1 / channels;
+        for (let index = 0; index < length; index += 1) {
+          mixed[index] = (mixed[index] ?? 0) * scale;
+        }
+      }
+      samples = mixed;
+    }
+    return {
+      duration: buffer.duration,
+      ...(samples ? { samples } : {}),
+      ...(samples ? { sampleRate } : {}),
+    };
   } finally {
     try {
       await context.close();
@@ -146,10 +178,19 @@ export async function decodeAudioFile(
       `Le fichier audio « ${file.name} » ne contient aucune durée lisible. Vérifiez le fichier puis réessayez.`,
     );
   }
+  const samples = decoded.samples;
+  const sampleRate = decoded.sampleRate;
+  const hasSamples =
+    samples instanceof Float32Array &&
+    samples.length > 0 &&
+    typeof sampleRate === 'number' &&
+    Number.isFinite(sampleRate) &&
+    sampleRate > 0;
   return {
     name: file.name,
     size: file.size,
     mimeType: file.type || 'audio/inconnu',
     duration,
+    ...(hasSamples ? { samples, sampleRate } : {}),
   };
 }

@@ -2138,12 +2138,38 @@
   font-size: var(--text-sm);
 }
 
-.import-example,
 .import-lrc-ok {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-3);
+}
+
+.import-generation {
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-4);
+  border: 1px solid var(--color-border);
+  border-left: 4px solid var(--color-primary);
+  border-radius: var(--radius-md);
+  background: rgba(13, 20, 38, 0.55);
+}
+
+.import-generation__status {
+  margin: 0;
+  color: var(--color-text);
+  font-weight: 700;
+}
+
+.import-generation__bar {
+  width: 100%;
+  height: 0.75rem;
+  accent-color: var(--color-accent);
+}
+
+.import-generation .callout,
+.callout .import-generation__actions {
+  margin-top: 0;
 }
 
 .import-fields {
@@ -2233,34 +2259,6 @@
 .callout--success {
   border-left-color: var(--color-success);
   background: var(--color-success-soft);
-}
-
-/* Import MIDI -------------------------------------------------------------- */
-.import-midi {
-  display: grid;
-  gap: var(--space-4);
-  padding: var(--space-5);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-lg);
-  background: rgba(8, 13, 26, 0.4);
-}
-
-.import-midi h3 {
-  font-size: var(--text-lg);
-}
-
-.import-midi .callout {
-  margin-top: 0;
-  border-left-color: var(--color-warning);
-  background: var(--color-warning-soft);
-}
-
-.import-midi__preview {
-  padding: var(--space-3) var(--space-4);
-  border: 1px dashed var(--color-border-strong);
-  border-radius: var(--radius-md);
-  color: var(--color-text-muted);
-  font-size: var(--text-sm);
 }
 
 /* Réglages : actions de données et messages -------------------------------- */
@@ -3294,110 +3292,6 @@
   margin: 0;
   color: var(--color-text-subtle);
   font-size: var(--text-xs);
-}
-
-/* Assistant LRC tap-to-sync (#62) */
-.lrc-assistant {
-  display: grid;
-  gap: var(--space-3);
-}
-
-.lrc-assistant__textarea {
-  min-height: 112px;
-  resize: vertical;
-  font-family: inherit;
-}
-
-.lrc-assistant__transport,
-.lrc-assistant__tap-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2);
-}
-
-.lrc-assistant__seek {
-  display: grid;
-  flex: 1 1 220px;
-  gap: 4px;
-  color: var(--color-text-muted);
-  font-size: var(--text-xs);
-}
-
-.lrc-assistant__seek input[type='range'] {
-  width: 100%;
-  accent-color: var(--color-accent);
-}
-
-.lrc-assistant__preview h3 {
-  margin: 0 0 var(--space-1);
-  font-size: var(--text-base);
-}
-
-.lrc-assistant__lines {
-  display: grid;
-  max-height: 260px;
-  margin: 0;
-  padding: 0;
-  overflow: auto;
-  gap: var(--space-2);
-  list-style: none;
-}
-
-.lrc-assistant__line {
-  display: grid;
-  grid-template-columns: 56px minmax(0, 1fr) auto;
-  align-items: center;
-  gap: var(--space-2);
-  padding: var(--space-2);
-  border: 1px solid var(--color-border);
-  border-left: 4px solid transparent;
-  border-radius: var(--radius-sm);
-  background: rgba(13, 20, 38, 0.55);
-  font-size: var(--text-sm);
-}
-
-.lrc-assistant__line[data-stamped='false'] {
-  border-left-style: dashed;
-  border-left-color: var(--color-text-subtle);
-}
-
-.lrc-assistant__line--active {
-  border-left-color: var(--color-accent);
-  background: rgba(142, 166, 255, 0.16);
-}
-
-.lrc-assistant__time {
-  color: var(--color-text-muted);
-  font-family: var(--font-mono);
-  font-size: var(--text-xs);
-}
-
-.lrc-assistant__active-label {
-  color: var(--color-accent);
-  font-weight: 700;
-}
-
-.lrc-assistant__adjust {
-  display: inline-flex;
-  gap: 2px;
-}
-
-.import-lrc-assistant-open {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-3);
-  padding: var(--space-3);
-  border: 1px dashed var(--color-border);
-  border-radius: var(--radius-sm);
-}
-
-@media (max-width: 640px) {
-  .lrc-assistant__line {
-    grid-template-columns: minmax(0, 1fr);
-  }
 }
 
 /* Boucle A-B (#63) */

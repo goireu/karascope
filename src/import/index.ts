@@ -7,25 +7,39 @@ export {
 } from './audio';
 export type { AudioDecoder, AudioFileInfo, DecodedAudio, ImportErrorCode } from './audio';
 export {
+  AutoChartAbortError,
+  AutoChartError,
+  DEFAULT_QUANTIZE_PARAMS,
+  createUniqueChartId,
+  generateChartFromAudio,
+  isAutoChartAbortError,
+  MIN_AUDIO_DURATION_SECONDS,
+  quantizeFrames,
+  resampleMono,
+  slugifyChartId,
+  TARGET_SAMPLE_RATE,
+} from './autoChart';
+export type {
+  AutoChartAudioSamples,
+  AutoChartErrorCode,
+  AutoChartPhase,
+  AutoChartProgress,
+  F0Frame,
+  GenerateChartInput,
+  GenerateChartOptions,
+  QuantizeParams,
+  QuantizeResult,
+  QuantizeSummary,
+} from './autoChart';
+export {
   buildFinalChart,
   detectLyricsFormat,
   maxLrcTimeSeconds,
-  parseChartFile,
   parseLrcFile,
   parseLyricsFile,
   parseSrtFile,
-  validateChartDuration,
   validateLrcDuration,
   validateLyricsDuration,
   validateSrtDuration,
 } from './importFiles';
-export type { ImportedChartFile, ImportedLrcFile, LyricsFileFormat } from './importFiles';
-export {
-  applyMidiNotesToChart,
-  MAX_MIDI_BYTES,
-  MidiImportError,
-  parseMidiData,
-  parseMidiFile,
-  selectDefaultMelodyTrack,
-} from './midi';
-export type { MidiImportErrorCode, MidiTrackInfo, ParsedMidiFile } from './midi';
+export type { ImportedLrcFile, LyricsFileFormat } from './importFiles';

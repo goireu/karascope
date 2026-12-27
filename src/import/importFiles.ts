@@ -4,12 +4,6 @@ import type { Chart } from '../song/types';
 import { validateChart, type ValidationIssue } from '../song/validation';
 import { ImportValidationError, MAX_TEXT_BYTES } from './audio';
 
-export interface ImportedChartFile {
-  chart: Chart;
-  fileName: string;
-  size: number;
-}
-
 export type LyricsFileFormat = 'lrc' | 'srt';
 
 export interface ImportedLrcFile {
@@ -94,46 +88,6 @@ function formatIssues(issues: readonly ValidationIssue[]): string {
     .join(' ; ');
 }
 
-/** Lit et valide un fichier chart.json sans rien écrire dans le stockage. */
-export async function parseChartFile(file: File): Promise<ImportedChartFile> {
-  ensureTextSize(file);
-  let raw: unknown;
-  try {
-    const text = await file.text();
-    raw = JSON.parse(text) as unknown;
-  } catch (error) {
-    throw new ImportValidationError(
-      'CHART_INVALID',
-      `Le fichier de partition « ${file.name} » n'est pas un JSON valide. Vérifiez le contenu du fichier chart.json.`,
-      { cause: error },
-    );
-  }
-  const result = validateChart(raw);
-  if (!result.ok) {
-    throw new ImportValidationError(
-      'CHART_INVALID',
-      `La partition « ${file.name} » est invalide : ${formatIssues(result.errors)}`,
-    );
-  }
-  return { chart: result.value, fileName: file.name, size: file.size };
-}
-
-/** Vérifie que la durée déclarée de la partition ne dépasse pas l'audio décodé. */
-export function validateChartDuration(chart: Chart, audioDuration: number): void {
-  if (!Number.isFinite(audioDuration) || audioDuration <= 0) {
-    throw new ImportValidationError(
-      'AUDIO_UNDECODABLE',
-      "La durée de l'audio n'est pas exploitable pour vérifier la partition.",
-    );
-  }
-  if (chart.duration > audioDuration + DURATION_TOLERANCE_SECONDS) {
-    throw new ImportValidationError(
-      'CHART_TOO_LONG',
-      `La partition annonce une durée de ${chart.duration} s alors que l'audio décodé ne dure que ${audioDuration.toFixed(2)} s. Corrigez la durée de la partition ou choisissez le bon audio.`,
-    );
-  }
-}
-
 /** Plus grand horodatage présent dans des paroles analysées (lignes, fins et mots). */
 export function maxLrcTimeSeconds(parsed: ParsedLrc): number {
   let max = 0;
@@ -159,7 +113,7 @@ export function validateLyricsDuration(
     const label = format === 'srt' ? 'SRT' : 'LRC';
     throw new ImportValidationError(
       format === 'srt' ? 'SRT_TOO_LONG' : 'LRC_TOO_LONG',
-      `Le fichier ${label} contient des paroles au-delà de la durée de la chanson (${max.toFixed(2)} s pour une durée de ${duration.toFixed(2)} s). Corrigez le ${label} ou la partition.`,
+      `Le fichier ${label} contient des paroles au-delà de la durée de la chanson (${max.toFixed(2)} s pour une durée de ${duration.toFixed(2)} s). Corrigez le ${label} ou choisissez l’audio correspondant.`,
     );
   }
 }
@@ -235,7 +189,7 @@ function parseLyricsText(
   return { parsed, text, fileName, size, format: 'lrc' };
 }
 
-/** Lit, analyse et vérifie un fichier LRC optionnel (syntaxe + durée). */
+/** Lit, analyse et vérifie un fichier LRC (syntaxe + durée). */
 export async function parseLrcFile(file: File, duration: number): Promise<ImportedLrcFile> {
   return parseLyricsFile(file, duration);
 }
@@ -292,7 +246,7 @@ export function buildFinalChart(chart: Chart, fields: { title: string; artist: s
   const result = validateChart(candidate);
   if (!result.ok) {
     throw new ImportValidationError(
-      'CHART_INVALID',
+      'FINAL_CHART_INVALID',
       `La partition finale est invalide : ${formatIssues(result.errors)}`,
     );
   }

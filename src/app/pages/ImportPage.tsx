@@ -1,14 +1,18 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
   buildFinalChart,
+  createUniqueChartId,
   decodeAudioFile,
-  parseChartFile,
+  generateChartFromAudio,
+  isAutoChartAbortError,
   parseLyricsFile,
-  validateChartDuration,
   validateLyricsDuration,
   type AudioDecoder,
   type AudioFileInfo,
+  type AutoChartProgress,
+  type GenerateChartInput,
+  type GenerateChartOptions,
   type ImportedLrcFile,
 } from '../../import';
 import { formatBytes, sessionUrlForSong } from '../../library';
@@ -18,18 +22,29 @@ import { Button, buttonClassName, Field } from '../../ui';
 import { formatTime } from '../session/format';
 import { formatAlignmentSummary } from '../../session/alignment';
 import { FileDropzone } from '../import/FileDropzone';
-import { MidiImportPanel } from '../import/MidiImportPanel';
-import { LrcSyncAssistant } from '../import/LrcSyncAssistant';
 
 type ImportStep = 1 | 2 | 3;
 
 type ImportStorage = Pick<SongStorage, 'createSong' | 'close'>;
+
+export type ChartGenerator = (
+  input: GenerateChartInput,
+  options?: GenerateChartOptions,
+) => Promise<Chart>;
+
+type GenerationState =
+  | { status: 'idle' }
+  | { status: 'running'; progress: AutoChartProgress }
+  | { status: 'error'; message: string }
+  | { status: 'cancelled' };
 
 export interface ImportPageProps {
   /** Décodeur audio remplaçable dans les tests. */
   decodeAudio?: AudioDecoder;
   /** Fabrique de stockage remplaçable dans les tests. */
   storageFactory?: () => Promise<ImportStorage>;
+  /** Générateur de partition remplaçable dans les tests. */
+  generateChart?: ChartGenerator;
 }
 
 function errorText(error: unknown, fallback: string): string {
@@ -37,14 +52,13 @@ function errorText(error: unknown, fallback: string): string {
   return fallback;
 }
 
-const EXAMPLE_CHART_HREF = `${(import.meta.env.BASE_URL ?? '/').replace(/\/$/, '')}/exemple-chart.json`;
-
 /**
- * Assistant d'import local en trois étapes : audio décodé, paroles LRC ou SRT
- * et partition obligatoire, puis résumé et enregistrement transactionnel.
- * Rien n'est écrit dans IndexedDB avant la validation finale.
+ * Écran d'import local simplifié : audio et sous-titres LRC/SRT obligatoires,
+ * génération automatique de la partition cible dans le navigateur, puis résumé
+ * et enregistrement transactionnel. Rien n'est écrit dans IndexedDB avant la
+ * validation finale.
  */
-export function ImportPage({ decodeAudio, storageFactory }: ImportPageProps = {}) {
+export function ImportPage({ decodeAudio, storageFactory, generateChart }: ImportPageProps = {}) {
   const navigate = useNavigate();
   const [step, setStep] = useState<ImportStep>(1);
 
@@ -64,25 +78,45 @@ export function ImportPage({ decodeAudio, storageFactory }: ImportPageProps = {}
   const [lrcError, setLrcError] = useState<string | null>(null);
   const lrcToken = useRef(0);
 
-  const [chartFile, setChartFile] = useState<File | null>(null);
-  const [chartImported, setChartImported] = useState<{
-    chart: Chart;
-    fileName: string;
-    size: number;
-  } | null>(null);
-  const [chartError, setChartError] = useState<string | null>(null);
-  const chartToken = useRef(0);
+  const [generation, setGeneration] = useState<GenerationState>({ status: 'idle' });
+  const [generatedChart, setGeneratedChart] = useState<Chart | null>(null);
+  const generationToken = useRef(0);
+  const generationAbort = useRef<AbortController | null>(null);
 
-  const [lrcAssistantOpen, setLrcAssistantOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
 
+  useEffect(
+    () => () => {
+      generationToken.current += 1;
+      generationAbort.current?.abort();
+      generationAbort.current = null;
+    },
+    [],
+  );
+
+  const resetGeneration = () => {
+    generationToken.current += 1;
+    generationAbort.current?.abort();
+    generationAbort.current = null;
+    setGeneratedChart(null);
+    setGeneration({ status: 'idle' });
+  };
+
   const handleAudio = async (file: File | null) => {
     const token = ++audioToken.current;
+    resetGeneration();
     setAudioError(null);
     setAudioInfo(null);
     setAudioFile(file);
-    if (!file) return;
+    setLrcFile(null);
+    setLrcImported(null);
+    setLrcError(null);
+    setSaveError(null);
+    if (!file) {
+      setDecoding(false);
+      return;
+    }
     setDecoding(true);
     try {
       const info = await decodeAudioFile(file, { decode: decodeAudio });
@@ -101,96 +135,134 @@ export function ImportPage({ decodeAudio, storageFactory }: ImportPageProps = {}
     }
   };
 
-  const handleChart = async (file: File | null) => {
-    const token = ++chartToken.current;
-    setChartError(null);
-    setChartFile(file);
-    setChartImported(null);
-    if (!file) return;
-    if (!audioInfo) {
-      setChartError("Importez d'abord un fichier audio valide avant la partition.");
-      return;
-    }
-    try {
-      const imported = await parseChartFile(file);
-      if (token !== chartToken.current) return;
-      validateChartDuration(imported.chart, audioInfo.duration);
-      if (token !== chartToken.current) return;
-      setChartImported(imported);
-      if (!titleTouched) setTitle(imported.chart.title);
-      if (!artistTouched) setArtist(imported.chart.artist ?? '');
-      if (lrcImported) {
-        try {
-          validateLyricsDuration(lrcImported.parsed, imported.chart.duration, lrcImported.format);
-          setLrcError(null);
-        } catch (caught) {
-          setLrcError(errorText(caught, 'Le fichier de paroles dépasse la durée de la partition.'));
-        }
-      }
-    } catch (caught) {
-      if (token !== chartToken.current) return;
-      setChartError(
-        errorText(caught, "La partition n'a pas pu être validée. Vérifiez le fichier chart.json."),
-      );
-    }
-  };
-
   const handleLrc = async (file: File | null) => {
     const token = ++lrcToken.current;
+    resetGeneration();
     setLrcError(null);
     setLrcFile(file);
     setLrcImported(null);
+    setSaveError(null);
     if (!file) return;
     if (!audioInfo) {
       setLrcError("Importez d'abord un fichier audio valide.");
       return;
     }
     try {
-      const duration = chartImported?.chart.duration ?? audioInfo.duration;
-      const imported = await parseLyricsFile(file, duration);
+      const imported = await parseLyricsFile(file, audioInfo.duration);
       if (token !== lrcToken.current) return;
       setLrcImported(imported);
+      const metadata = imported.parsed.metadata;
+      if (!titleTouched && metadata.title) setTitle(metadata.title);
+      if (!artistTouched && metadata.artist) setArtist(metadata.artist);
     } catch (caught) {
       if (token !== lrcToken.current) return;
       setLrcError(
         errorText(
           caught,
-          "Le fichier de paroles n'a pas pu être validé. Vérifiez son contenu et sa durée.",
+          "Le fichier de sous-titres n'a pas pu être validé. Vérifiez son contenu et sa durée.",
         ),
       );
     }
   };
 
+  const handleGenerate = async () => {
+    if (!audioInfo || !lrcImported) return;
+    if (title.trim().length === 0) {
+      setTitleTouched(true);
+      return;
+    }
+    const token = ++generationToken.current;
+    generationAbort.current?.abort();
+    const controller = new AbortController();
+    generationAbort.current = controller;
+    setGeneratedChart(null);
+    setSaveError(null);
+    setGeneration({
+      status: 'running',
+      progress: {
+        phase: 'prepare',
+        ratio: 0.01,
+        message: 'Préparation de l’audio…',
+      },
+    });
+    const generator: ChartGenerator = generateChart ?? generateChartFromAudio;
+    try {
+      const generated = await generator(
+        {
+          id: createUniqueChartId(title),
+          title: title.trim(),
+          ...(artist.trim().length > 0 ? { artist: artist.trim() } : {}),
+          audio: {
+            samples: audioInfo.samples ?? new Float32Array(0),
+            sampleRate: audioInfo.sampleRate ?? 0,
+            duration: audioInfo.duration,
+          },
+          lyrics: lrcImported.parsed.lines,
+        },
+        {
+          signal: controller.signal,
+          onProgress: (progress) => {
+            if (token !== generationToken.current) return;
+            setGeneration({ status: 'running', progress });
+          },
+        },
+      );
+      if (token !== generationToken.current) return;
+      const finalChart = buildFinalChart(generated, { title, artist });
+      setGeneratedChart(finalChart);
+      setGeneration({ status: 'idle' });
+      setStep(3);
+    } catch (caught) {
+      if (token !== generationToken.current) return;
+      if (isAutoChartAbortError(caught)) {
+        setGeneration({ status: 'cancelled' });
+        return;
+      }
+      setGeneration({
+        status: 'error',
+        message: errorText(
+          caught,
+          "La partition n'a pas pu être générée automatiquement. Vérifiez l'audio et les sous-titres, puis réessayez.",
+        ),
+      });
+    } finally {
+      if (token === generationToken.current) generationAbort.current = null;
+    }
+  };
+
+  const handleCancelGeneration = () => {
+    generationToken.current += 1;
+    generationAbort.current?.abort();
+    generationAbort.current = null;
+    setGeneration({ status: 'cancelled' });
+  };
+
   const canContinueAudio = Boolean(audioInfo) && !decoding && !audioError;
-  const canContinueFiles =
+  const isGenerating = generation.status === 'running';
+  const canGenerate =
     Boolean(audioInfo) &&
-    Boolean(chartImported) &&
+    Boolean(lrcImported) &&
     title.trim().length > 0 &&
-    !chartError &&
-    !lrcError;
+    !lrcError &&
+    !audioError &&
+    !isGenerating;
 
   const handleSave = async () => {
-    if (!audioFile || !audioInfo || !chartImported) return;
+    if (!audioFile || !audioInfo || !lrcImported || !generatedChart) return;
     setSaving(true);
     setSaveError(null);
     let storage: ImportStorage | null = null;
     try {
-      const finalChart = buildFinalChart(chartImported.chart, { title, artist });
-      if (lrcImported) {
-        validateLyricsDuration(lrcImported.parsed, finalChart.duration, lrcImported.format);
-      }
+      const finalChart = buildFinalChart(generatedChart, { title, artist });
+      validateLyricsDuration(lrcImported.parsed, finalChart.duration, lrcImported.format);
       const factory = storageFactory ?? (() => openSongStorage());
       storage = await factory();
       await storage.createSong({
         chart: finalChart,
         audio: audioFile,
         audioFileName: audioFile.name,
-        ...(lrcImported
-          ? {
-              lrcText: lrcImported.text,
-              ...(lrcImported.format === 'srt' ? { lyricsLines: lrcImported.parsed.lines } : {}),
-            }
-          : {}),
+        lrcText: lrcImported.text,
+        ...(lrcImported.format === 'srt' ? { lyricsLines: lrcImported.parsed.lines } : {}),
       });
       navigate(sessionUrlForSong(finalChart.id));
     } catch (caught) {
@@ -210,9 +282,21 @@ export function ImportPage({ decodeAudio, storageFactory }: ImportPageProps = {}
     }
   };
 
-  const cancelImport = () => navigate('/');
+  const cancelImport = () => {
+    resetGeneration();
+    navigate('/');
+  };
 
-  const summaryTitle = title.trim() || chartImported?.chart.title || '—';
+  const goPrevious = () => {
+    if (step === 3) {
+      resetGeneration();
+      setStep(2);
+    } else if (step === 2) {
+      setStep(1);
+    }
+  };
+
+  const summaryTitle = title.trim() || generatedChart?.title || '—';
   const summaryArtist = artist.trim() || 'Non renseigné';
 
   return (
@@ -221,16 +305,16 @@ export function ImportPage({ decodeAudio, storageFactory }: ImportPageProps = {}
         <p className="eyebrow">Bibliothèque locale</p>
         <h1>Importer une chanson</h1>
         <p className="page-head__lead">
-          Déposez votre audio, vos paroles LRC ou SRT éventuelles et la partition chart.json. Tout
-          est vérifié avant d’être enregistré dans votre navigateur : aucune donnée ne quitte cet
-          appareil.
+          Déposez votre audio et vos sous-titres LRC ou SRT (tous deux obligatoires) : la partition
+          est générée automatiquement dans votre navigateur. Tout est vérifié avant d’être
+          enregistré sur cet appareil, sans aucune requête réseau.
         </p>
       </header>
 
       <ol className="import-steps" aria-label="Étapes de l’import">
         {[
           { number: 1, label: 'Audio' },
-          { number: 2, label: 'Paroles et partition' },
+          { number: 2, label: 'Sous-titres et génération' },
           { number: 3, label: 'Résumé' },
         ].map((item) => (
           <li
@@ -249,7 +333,7 @@ export function ImportPage({ decodeAudio, storageFactory }: ImportPageProps = {}
           {step === 1
             ? 'Étape 1 sur 3 — Audio'
             : step === 2
-              ? 'Étape 2 sur 3 — Paroles et partition'
+              ? 'Étape 2 sur 3 — Sous-titres et génération'
               : 'Étape 3 sur 3 — Résumé'}
         </h2>
 
@@ -257,14 +341,14 @@ export function ImportPage({ decodeAudio, storageFactory }: ImportPageProps = {}
           <div className="form-stack" data-testid="import-step-audio">
             <FileDropzone
               id="import-audio"
-              label="Fichier audio (MP3, WAV ou OGG)"
+              label="Fichier audio (MP3, WAV ou OGG) — obligatoire"
               description="Cliquez pour choisir un fichier ou glissez-le ici. Taille maximale : 50 Mo."
               accept=".mp3,.wav,.ogg,audio/mpeg,audio/wav,audio/ogg"
               file={audioFile}
               onFile={(file) => void handleAudio(file)}
               error={audioError}
               testId="import-audio-dropzone"
-              hint="Le fichier est décodé localement pour confirmer son format et sa durée réelle."
+              hint="Le fichier est décodé localement pour confirmer son format, sa durée réelle et analyser la mélodie."
             />
             {decoding ? (
               <p role="status" data-testid="import-audio-decoding">
@@ -277,6 +361,10 @@ export function ImportPage({ decodeAudio, storageFactory }: ImportPageProps = {}
                 <strong>{formatTime(audioInfo.duration)}</strong> ({audioInfo.duration.toFixed(2)}{' '}
                 s), {formatBytes(audioInfo.size)}.
               </div>
+            ) : !audioError ? (
+              <p className="ui-field__hint" data-testid="audio-required">
+                Le fichier audio est obligatoire pour passer à l’étape suivante.
+              </p>
             ) : null}
           </div>
         ) : null}
@@ -285,149 +373,26 @@ export function ImportPage({ decodeAudio, storageFactory }: ImportPageProps = {}
           <div className="form-stack" data-testid="import-step-files">
             <div className="import-grid">
               <FileDropzone
-                id="import-chart"
-                label="Partition chart.json (obligatoire)"
-                description="Cliquez ou glissez le fichier JSON de partition."
-                accept=".json,application/json"
-                file={chartFile}
-                onFile={(file) => void handleChart(file)}
-                error={chartError}
-                testId="import-chart-dropzone"
-              />
-              <FileDropzone
                 id="import-lrc"
-                label="Paroles LRC ou SRT (optionnel)"
-                description="Cliquez ou glissez un fichier .lrc synchronisé ou .srt (sous-titres)."
+                label="Sous-titres LRC ou SRT — obligatoires"
+                description="Cliquez ou glissez un fichier .lrc synchronisé ou .srt (sous-titres horodatés)."
                 accept=".lrc,.srt,text/plain,application/x-subrip,application/srt"
                 file={lrcFile}
                 onFile={(file) => void handleLrc(file)}
                 error={lrcError}
-                hint="Les emojis, symboles décoratifs et balises de style sont retirés automatiquement : seuls le texte et la ponctuation sont conservés."
+                hint="Les emojis, symboles décoratifs et balises de style sont retirés automatiquement : seuls le texte et la ponctuation sont conservés. Les lignes servent aussi à aligner les syllabes sur la partition générée."
                 testId="import-lrc-dropzone"
+                disabled={isGenerating}
               />
             </div>
 
-            <div className="import-lrc-assistant-open">
-              <p className="panel__hint">
-                Pas encore de paroles synchronisées ? Créez-les localement en tapant le début de
-                chaque ligne pendant la lecture de l’audio importé.
+            <div className="callout callout--info" role="note" data-testid="import-generation-note">
+              <p>
+                La partition (notes cibles) est générée automatiquement à partir de l’audio, dans ce
+                navigateur : aucun serveur, aucun envoi de fichier et aucun modèle externe. Le
+                résultat reste approximatif si la voix est mixée avec un accompagnement.
               </p>
-              <Button
-                variant="secondary"
-                size="sm"
-                disabled={!audioInfo}
-                onClick={() => setLrcAssistantOpen(true)}
-                data-testid="open-lrc-assistant"
-              >
-                Ouvrir l’assistant tap-to-sync
-              </Button>
             </div>
-
-            {lrcAssistantOpen && audioInfo && audioFile ? (
-              <LrcSyncAssistant
-                open={lrcAssistantOpen}
-                onClose={() => setLrcAssistantOpen(false)}
-                audioFile={audioFile}
-                duration={chartImported?.chart.duration ?? audioInfo.duration}
-                title={title}
-                artist={artist}
-                onApply={(payload) => {
-                  lrcToken.current += 1;
-                  try {
-                    validateLyricsDuration(
-                      payload.parsed,
-                      chartImported?.chart.duration ?? audioInfo.duration,
-                      'lrc',
-                    );
-                  } catch (caught) {
-                    setLrcError(
-                      errorText(caught, 'Le LRC synchronisé dépasse la durée de la chanson.'),
-                    );
-                    setLrcAssistantOpen(false);
-                    return;
-                  }
-                  setLrcError(null);
-                  setLrcFile(new File([payload.lrcText], payload.fileName, { type: 'text/plain' }));
-                  setLrcImported({
-                    parsed: payload.parsed,
-                    text: payload.lrcText,
-                    fileName: payload.fileName,
-                    size: payload.size,
-                    format: 'lrc',
-                  });
-                  setLrcAssistantOpen(false);
-                }}
-              />
-            ) : null}
-
-            <div className="import-example">
-              <p className="panel__hint">
-                Besoin d’un modèle ? Téléchargez un exemple de partition valide à adapter :
-              </p>
-              <a
-                href={EXAMPLE_CHART_HREF}
-                download="exemple-chart.json"
-                className={buttonClassName('secondary', 'sm')}
-                data-testid="example-chart-download"
-              >
-                Télécharger un exemple de chart.json
-              </a>
-            </div>
-
-            {chartImported ? (
-              <>
-                <p className="panel__hint" data-testid="import-chart-ok">
-                  Partition valide : {chartImported.chart.notes.length} note(s) cible, durée
-                  déclarée {formatTime(chartImported.chart.duration)}.
-                </p>
-                {chartImported.chart.alignment ? (
-                  <p className="panel__hint" data-testid="import-alignment-ok">
-                    Alignement syllabique : {formatAlignmentSummary(chartImported.chart.alignment)}.
-                  </p>
-                ) : null}
-              </>
-            ) : !chartError ? (
-              <p className="ui-field__hint" data-testid="chart-required">
-                La partition (chart.json) est obligatoire pour passer à l’étape suivante.
-              </p>
-            ) : null}
-
-            <div className="import-fields">
-              <Field
-                id="import-title"
-                label="Titre de la chanson"
-                value={title}
-                required
-                onChange={(event) => {
-                  setTitleTouched(true);
-                  setTitle(event.target.value);
-                }}
-                error={
-                  titleTouched && title.trim().length === 0
-                    ? 'Le titre de la chanson est obligatoire.'
-                    : undefined
-                }
-                hint="Prérempli depuis la partition ; modifiable avant l’enregistrement."
-              />
-              <Field
-                id="import-artist"
-                label="Artiste (optionnel)"
-                value={artist}
-                onChange={(event) => {
-                  setArtistTouched(true);
-                  setArtist(event.target.value);
-                }}
-                hint="Prérempli depuis la partition ou les paroles LRC/SRT si elles sont renseignées."
-              />
-            </div>
-
-            <MidiImportPanel
-              chart={chartImported?.chart ?? null}
-              onApplyChart={(nextChart) => {
-                if (!chartImported) return;
-                setChartImported({ ...chartImported, chart: nextChart });
-              }}
-            />
 
             {lrcImported ? (
               <div className="import-lrc-ok">
@@ -439,21 +404,125 @@ export function ImportPage({ decodeAudio, storageFactory }: ImportPageProps = {}
                 <Button
                   variant="secondary"
                   size="sm"
+                  disabled={isGenerating}
                   onClick={() => {
                     lrcToken.current += 1;
+                    resetGeneration();
                     setLrcFile(null);
                     setLrcImported(null);
                     setLrcError(null);
                   }}
                 >
-                  Retirer les paroles
+                  Retirer les sous-titres
                 </Button>
+              </div>
+            ) : !lrcError ? (
+              <p className="ui-field__hint" data-testid="lrc-required">
+                Les sous-titres LRC ou SRT sont obligatoires pour générer la partition.
+              </p>
+            ) : null}
+
+            <div className="import-fields">
+              <Field
+                id="import-title"
+                label="Titre de la chanson"
+                value={title}
+                required
+                disabled={isGenerating}
+                onChange={(event) => {
+                  setTitleTouched(true);
+                  setTitle(event.target.value);
+                  setGeneratedChart(null);
+                }}
+                error={
+                  titleTouched && title.trim().length === 0
+                    ? 'Le titre de la chanson est obligatoire.'
+                    : undefined
+                }
+                hint="Prérempli depuis les métadonnées LRC si elles sont renseignées ; modifiable avant l’enregistrement."
+              />
+              <Field
+                id="import-artist"
+                label="Artiste (optionnel)"
+                value={artist}
+                disabled={isGenerating}
+                onChange={(event) => {
+                  setArtistTouched(true);
+                  setArtist(event.target.value);
+                  setGeneratedChart(null);
+                }}
+                hint="Prérempli depuis les métadonnées LRC si elles sont renseignées."
+              />
+            </div>
+
+            {generation.status === 'running' ? (
+              <div
+                className="import-generation"
+                role="status"
+                aria-live="polite"
+                data-testid="import-generation"
+              >
+                <p className="import-generation__status" data-testid="import-generation-progress">
+                  Génération de la partition… {Math.round(generation.progress.ratio * 100)} %
+                </p>
+                <progress
+                  className="import-generation__bar"
+                  max={100}
+                  value={Math.round(generation.progress.ratio * 100)}
+                  aria-label="Progression de la génération de la partition"
+                  data-testid="import-generation-bar"
+                />
+                <p className="panel__hint" data-testid="import-generation-message">
+                  {generation.progress.message}
+                </p>
+                <div>
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    onClick={handleCancelGeneration}
+                    data-testid="import-generation-cancel"
+                  >
+                    Annuler la génération
+                  </Button>
+                </div>
+              </div>
+            ) : null}
+
+            {generation.status === 'error' ? (
+              <div
+                className="callout callout--danger"
+                role="alert"
+                data-testid="import-generation-error"
+              >
+                <p>
+                  <strong>Génération impossible.</strong> {generation.message}
+                </p>
+                <div>
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => void handleGenerate()}
+                    data-testid="import-generation-retry"
+                  >
+                    Réessayer la génération
+                  </Button>
+                </div>
+              </div>
+            ) : null}
+
+            {generation.status === 'cancelled' ? (
+              <div
+                className="callout callout--info"
+                role="status"
+                data-testid="import-generation-cancelled"
+              >
+                <p>Génération annulée. Vous pouvez réessayer quand vous le souhaitez.</p>
               </div>
             ) : null}
           </div>
         ) : null}
 
-        {step === 3 && audioInfo && chartImported ? (
+        {step === 3 && audioInfo && lrcImported && generatedChart ? (
           <div className="form-stack" data-testid="import-step-summary">
             <dl className="import-summary">
               <div>
@@ -467,19 +536,17 @@ export function ImportPage({ decodeAudio, storageFactory }: ImportPageProps = {}
               <div>
                 <dt>Durée</dt>
                 <dd data-testid="summary-duration">
-                  {formatTime(chartImported.chart.duration)} ({chartImported.chart.duration} s)
+                  {formatTime(generatedChart.duration)} ({generatedChart.duration} s)
                 </dd>
               </div>
               <div>
                 <dt>Notes cibles</dt>
-                <dd data-testid="summary-notes">{chartImported.chart.notes.length} note(s)</dd>
+                <dd data-testid="summary-notes">{generatedChart.notes.length} note(s)</dd>
               </div>
               <div>
-                <dt>Paroles (LRC ou SRT)</dt>
+                <dt>Sous-titres (LRC ou SRT)</dt>
                 <dd data-testid="summary-lrc">
-                  {lrcImported
-                    ? `${lrcImported.format === 'srt' ? 'SRT' : 'LRC'} — ${lrcImported.parsed.lines.length} ligne(s) — ${formatBytes(lrcImported.size)}`
-                    : 'Aucune parole'}
+                  {`${lrcImported.format === 'srt' ? 'SRT' : 'LRC'} — ${lrcImported.parsed.lines.length} ligne(s) — ${formatBytes(lrcImported.size)}`}
                 </dd>
               </div>
               <div>
@@ -490,15 +557,13 @@ export function ImportPage({ decodeAudio, storageFactory }: ImportPageProps = {}
               </div>
               <div>
                 <dt>Partition</dt>
-                <dd data-testid="summary-chart">
-                  {chartImported.fileName} — {formatBytes(chartImported.size)}
-                </dd>
+                <dd data-testid="summary-chart">Générée automatiquement dans le navigateur</dd>
               </div>
-              {chartImported.chart.alignment ? (
+              {generatedChart.alignment ? (
                 <div>
                   <dt>Alignement syllabique</dt>
                   <dd data-testid="summary-alignment">
-                    {formatAlignmentSummary(chartImported.chart.alignment)}
+                    {formatAlignmentSummary(generatedChart.alignment)}
                   </dd>
                 </div>
               ) : null}
@@ -508,14 +573,14 @@ export function ImportPage({ decodeAudio, storageFactory }: ImportPageProps = {}
               <h3>Aperçu</h3>
               <p className="panel__hint">
                 Première note à{' '}
-                {chartImported.chart.notes[0]
-                  ? `${chartImported.chart.notes[0].start} s (MIDI ${chartImported.chart.notes[0].midi})`
+                {generatedChart.notes[0]
+                  ? `${generatedChart.notes[0].start} s (MIDI ${generatedChart.notes[0].midi})`
                   : 'aucune note'}
-                {chartImported.chart.notes.length > 0
-                  ? `, dernière fin à ${Math.max(...chartImported.chart.notes.map((note) => note.end))} s.`
+                {generatedChart.notes.length > 0
+                  ? `, dernière fin à ${Math.max(...generatedChart.notes.map((note) => note.end))} s.`
                   : '.'}
               </p>
-              {lrcImported && lrcImported.parsed.lines.length > 0 ? (
+              {lrcImported.parsed.lines.length > 0 ? (
                 <ul className="import-preview__lyrics">
                   {lrcImported.parsed.lines.slice(0, 3).map((line, index) => (
                     <li key={`${line.start}-${index}`}>
@@ -536,11 +601,7 @@ export function ImportPage({ decodeAudio, storageFactory }: ImportPageProps = {}
 
         <div className="import-actions">
           {step > 1 ? (
-            <Button
-              variant="secondary"
-              onClick={() => setStep((step - 1) as ImportStep)}
-              disabled={saving}
-            >
+            <Button variant="secondary" onClick={goPrevious} disabled={saving || isGenerating}>
               Précédent
             </Button>
           ) : null}
@@ -559,17 +620,21 @@ export function ImportPage({ decodeAudio, storageFactory }: ImportPageProps = {}
           ) : null}
           {step === 2 ? (
             <Button
-              onClick={() => setStep(3)}
-              disabled={!canContinueFiles}
+              onClick={() => void handleGenerate()}
+              disabled={!canGenerate}
               data-testid="import-next-files"
             >
-              Suivant
+              {isGenerating
+                ? 'Génération en cours…'
+                : generation.status === 'error' || generation.status === 'cancelled'
+                  ? 'Réessayer la génération'
+                  : 'Générer la partition'}
             </Button>
           ) : null}
           {step === 3 ? (
             <Button
               onClick={() => void handleSave()}
-              disabled={saving || !audioFile || !chartImported}
+              disabled={saving || !audioFile || !generatedChart || !lrcImported}
               data-testid="import-save"
             >
               {saving ? 'Enregistrement…' : 'Enregistrer la chanson'}
