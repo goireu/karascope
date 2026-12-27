@@ -97,3 +97,159 @@ describe('paroles synchronisées — sélection', () => {
     ).toBeNull();
   });
 });
+
+describe('paroles synchronisées — bornes et alignement (#82)', () => {
+  it('respecte la borne de fin : silence entre deux lignes et après la dernière', () => {
+    const bounded: LyricsLine[] = [
+      { start: 1, end: 2, text: 'Première' },
+      { start: 4, end: 5, text: 'Deuxième' },
+    ];
+    // Avant la première : aperçu.
+    expect(getLyricsView(bounded, 0.5)).toMatchObject({
+      currentIndex: -1,
+      nextIndex: 0,
+      beforeFirstLine: true,
+      active: false,
+    });
+    // Pendant la première.
+    expect(getLyricsView(bounded, 1.5)).toMatchObject({ currentIndex: 0, active: true });
+    expect(getLyricsView(bounded, 2)).toMatchObject({ currentIndex: 0, active: true });
+    // Silence entre les deux : aucune ligne active, la suivante est en aperçu.
+    const between = getLyricsView(bounded, 3);
+    expect(between).toMatchObject({
+      currentIndex: -1,
+      nextIndex: 1,
+      active: false,
+      betweenLines: true,
+      beforeFirstLine: false,
+      afterLastLine: false,
+    });
+    expect(between.current).toBeNull();
+    expect(between.next?.text).toBe('Deuxième');
+    // Pendant la deuxième.
+    expect(getLyricsView(bounded, 4.5)).toMatchObject({ currentIndex: 1, active: true });
+    // Après la dernière : plus rien d'actif, plus de suivant.
+    const after = getLyricsView(bounded, 5.5);
+    expect(after).toMatchObject({
+      currentIndex: -1,
+      nextIndex: -1,
+      active: false,
+      afterLastLine: true,
+      beforeFirstLine: false,
+      betweenLines: false,
+    });
+    expect(after.current).toBeNull();
+    expect(after.next).toBeNull();
+  });
+
+  it('borne une ligne au dernier mot horodaté quand sa fin est explicite', () => {
+    const line: LyricsLine[] = [
+      {
+        start: 1,
+        end: 4,
+        text: 'Bonjour le monde',
+        words: [
+          { start: 1, end: 1.8, text: 'Bonjour' },
+          { start: 2, end: 2.8, text: 'le' },
+          { start: 3, end: 3.8, text: 'monde' },
+        ],
+      },
+    ];
+    // Mot en cours, entre deux mots (silence) : aucun mot actif mais ligne active.
+    expect(getLyricsView(line, 2.2)).toMatchObject({ activeWordIndex: 1, active: true });
+    expect(getLyricsView(line, 2.9)).toMatchObject({ activeWordIndex: null, active: true });
+    expect(getLyricsView(line, 2.2).activeWord).toEqual({ index: 1, start: 2, end: 2.8 });
+    expect(getLyricsView(line, 3.9)).toMatchObject({ activeWordIndex: null, active: true });
+    // Fin de ligne : plus active.
+    expect(getLyricsView(line, 4.1)).toMatchObject({ active: false, afterLastLine: true });
+  });
+
+  it('suit la syllabe alignée active et les mélismes, avec silence entre syllabes', () => {
+    const lines: LyricsLine[] = [
+      { start: 0, end: 3, text: 'Oh là' },
+      { start: 5, end: 6, text: 'Fin' },
+    ];
+    const alignment = {
+      version: 1 as const,
+      engine: 'deterministic-dp-v1',
+      lines: [
+        {
+          lyricIndex: 0,
+          text: 'Oh là',
+          start: 0,
+          end: 3,
+          syllables: [
+            {
+              text: 'Oh',
+              start: 0,
+              end: 0.8125,
+              noteIndices: [0],
+              melisma: false,
+              confidence: 1,
+              textStart: 0,
+              textEnd: 2,
+            },
+            {
+              text: 'là',
+              start: 0.9875,
+              end: 2.8125,
+              noteIndices: [1, 2],
+              melisma: true,
+              confidence: 1,
+              textStart: 3,
+              textEnd: 5,
+            },
+          ],
+        },
+      ],
+    };
+    expect(getLyricsView(lines, 0.4, alignment)).toMatchObject({
+      currentIndex: 0,
+      activeSyllableIndex: 0,
+      activeSyllable: { start: 0, end: 0.8125, melisma: false },
+    });
+    // Silence entre les syllabes : la ligne reste active, aucune syllabe active.
+    expect(getLyricsView(lines, 0.9, alignment)).toMatchObject({
+      currentIndex: 0,
+      active: true,
+      activeSyllableIndex: null,
+      activeSyllable: null,
+    });
+    // Mélisme en cours.
+    expect(getLyricsView(lines, 2.0, alignment)).toMatchObject({
+      activeSyllableIndex: 1,
+      activeSyllable: { start: 0.9875, end: 2.8125, melisma: true },
+    });
+    // Après la fin de la syllabe mais avant la fin de la ligne.
+    expect(getLyricsView(lines, 2.9, alignment).activeSyllableIndex).toBeNull();
+    // Ligne suivante sans alignement : aucune syllabe.
+    expect(getLyricsView(lines, 5.2, alignment).activeSyllableIndex).toBeNull();
+    expect(getLyricsView(lines, 5.2)).toMatchObject({ currentIndex: 1, active: true });
+  });
+
+  it('ignore un alignement sur une ligne non active ou une position antérieure', () => {
+    const lines: LyricsLine[] = [{ start: 2, end: 4, text: 'Là' }];
+    const alignment = {
+      version: 1 as const,
+      engine: 'x',
+      lines: [
+        {
+          lyricIndex: 0,
+          text: 'Là',
+          start: 2,
+          end: 4,
+          syllables: [
+            { text: 'Là', start: 2, end: 4, noteIndices: [0], melisma: false, confidence: 1 },
+          ],
+        },
+      ],
+    };
+    expect(getLyricsView(lines, 1, alignment).activeSyllableIndex).toBeNull();
+    expect(getLyricsView(lines, 3, alignment).activeSyllableIndex).toBe(0);
+    expect(getLyricsView(lines, 4.5, alignment)).toMatchObject({
+      active: false,
+      activeSyllableIndex: null,
+      afterLastLine: true,
+    });
+  });
+});

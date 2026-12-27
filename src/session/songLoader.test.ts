@@ -98,6 +98,66 @@ describe('chargement de la chanson de session', () => {
     expect(close).toHaveBeenCalled();
   });
 
+  it('joue le stem instrumental et expose le stem voix séparément (#81)', async () => {
+    const mixAudio = new Blob(['mix'], { type: 'audio/wav' });
+    const vocal = new Blob(['vocals'], { type: 'audio/wav' });
+    const instrumental = new Blob(['instrumental'], { type: 'audio/wav' });
+    const getSong = vi.fn(async () => ({
+      id: 'chanson-separee',
+      chart: { ...CHART, id: 'chanson-separee' },
+      audio: mixAudio,
+      vocal,
+      instrumental,
+      separation: { status: 'separated' as const, engine: 'demucs' },
+      lrcText: LRC,
+      audioFileName: 'mix.wav',
+      audioMimeType: 'audio/wav',
+      audioSize: mixAudio.size,
+      title: CHART.title,
+      duration: 45,
+      createdAt: '',
+      updatedAt: '',
+    }));
+    const loaded = await loadSessionSong({
+      songId: 'chanson-separee',
+      storageFactory: async () => ({ getSong, close: vi.fn() }),
+    });
+    // La lecture en session utilise l'instrumental, jamais le mix ni la voix.
+    expect(loaded.audio).toBe(instrumental);
+    expect(loaded.vocal).toBe(vocal);
+    expect(loaded.instrumental).toBe(instrumental);
+    expect(loaded.separation).toEqual({ status: 'separated', engine: 'demucs' });
+  });
+
+  it('retombe sur le mix si aucun stem instrumental n’est stocké (#81)', async () => {
+    const mixAudio = new Blob(['mix'], { type: 'audio/wav' });
+    const vocal = new Blob(['vocals'], { type: 'audio/wav' });
+    const loaded = await loadSessionSong({
+      songId: 'chanson-voix',
+      storageFactory: async () => ({
+        getSong: vi.fn(async () => ({
+          id: 'chanson-voix',
+          chart: { ...CHART, id: 'chanson-voix' },
+          audio: mixAudio,
+          vocal,
+          separation: { status: 'separated' as const },
+          lrcText: LRC,
+          audioFileName: 'mix.wav',
+          audioMimeType: 'audio/wav',
+          audioSize: mixAudio.size,
+          title: CHART.title,
+          duration: 45,
+          createdAt: '',
+          updatedAt: '',
+        })),
+        close: vi.fn(),
+      }),
+    });
+    expect(loaded.audio).toBe(mixAudio);
+    expect(loaded.vocal).toBe(vocal);
+    expect(loaded.instrumental).toBeUndefined();
+  });
+
   it('retombe sur les paroles de la partition si le LRC est absent', async () => {
     const storageFactory = vi.fn(async () => ({
       getSong: vi.fn(async () => ({

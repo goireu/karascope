@@ -826,3 +826,222 @@ describe('SessionPage — alignement syllabique chargé depuis la partition (#78
     expect(screen.queryByTestId('session-alignment-summary')).not.toBeInTheDocument();
   });
 });
+
+describe('SessionPage — paraphrase synchronisée sur la position réelle (#82)', () => {
+  const ALIGNED_CHART = {
+    ...UI_CHART,
+    id: 'demo-aligned-ui',
+    lyrics: [
+      { start: 0.5, end: 3, text: 'Oh là' },
+      { start: 5, end: 7, text: 'Fin' },
+    ],
+    alignment: {
+      version: 1 as const,
+      engine: 'deterministic-dp-v1',
+      lines: [
+        {
+          lyricIndex: 0,
+          text: 'Oh là',
+          start: 0.5,
+          end: 3,
+          syllables: [
+            {
+              text: 'Oh',
+              start: 0.5,
+              end: 1,
+              noteIndices: [0],
+              melisma: false,
+              confidence: 1,
+              textStart: 0,
+              textEnd: 2,
+            },
+            {
+              text: 'là',
+              start: 1.2,
+              end: 3,
+              noteIndices: [1, 2],
+              melisma: true,
+              confidence: 1,
+              textStart: 3,
+              textEnd: 5,
+            },
+          ],
+        },
+      ],
+    },
+  };
+
+  it('suit les syllabes alignées, met à jour la progression sans re-render et se resynchronise', async () => {
+    vi.useFakeTimers();
+    const { env } = renderSession({
+      chart: ALIGNED_CHART,
+      lyrics: ALIGNED_CHART.lyrics,
+    });
+    await settle();
+    await waitForStatus('ready');
+    // Avant la première ligne : aperçu, aucune ligne courante.
+    expect(screen.queryByTestId('lyrics-current')).not.toBeInTheDocument();
+    expect(screen.getByTestId('lyrics-next')).toHaveAttribute('data-preview', 'true');
+
+    await startAndPlayWithFakeTimers();
+    act(() => {
+      env.controller.seek(0.75);
+    });
+    let current = screen.getByTestId('lyrics-current');
+    expect(current).toHaveAttribute('aria-current', 'true');
+    expect(current).toHaveAttribute('data-lyric-state', 'current');
+    expect(current).toHaveTextContent('Oh là');
+    const syllables = within(current).getAllByTestId('lyrics-syllable');
+    expect(syllables.map((node) => node.textContent)).toEqual(['Oh', 'là']);
+    expect(syllables[0]).toHaveAttribute('data-active', 'true');
+    expect(syllables[0]).toHaveAttribute('aria-current', 'true');
+    expect(syllables[1]).toHaveAttribute('data-active', 'false');
+    // Progression (0,75 - 0,5) / (1 - 0,5) = 0,5 sur la première syllabe.
+    expect(current.getAttribute('data-progress')).toBe('0.5000');
+    expect(current.style.getPropertyValue('--lyric-progress')).toBe('0.5000');
+
+    // Mélisme : syllabe 2 active, silence entre syllabes sans syllabe active.
+    act(() => {
+      env.transport.position = 1.1;
+      env.pipeline.emitRaw(silenceFrame(1.1));
+    });
+    expect(
+      within(screen.getByTestId('lyrics-current'))
+        .getAllByTestId('lyrics-syllable')
+        .map((node) => node.getAttribute('data-active')),
+    ).toEqual(['false', 'false']);
+    expect(screen.getByTestId('lyrics-current')).not.toHaveAttribute('data-progress');
+    act(() => {
+      env.controller.seek(2.1);
+    });
+    current = screen.getByTestId('lyrics-current');
+    const syllablesAfter = within(current).getAllByTestId('lyrics-syllable');
+    expect(syllablesAfter[1]).toHaveAttribute('data-active', 'true');
+    expect(syllablesAfter[1]).toHaveAttribute('data-melisma', 'true');
+    expect(current.getAttribute('data-progress')).toBe('0.5000');
+
+    // Pause : la position reste affichée, la progression ne bouge pas toute seule.
+    await act(async () => {
+      await env.controller.pause();
+    });
+    await waitForStatus('paused');
+    expect(screen.getByTestId('lyrics-current')).toHaveTextContent('Oh là');
+
+    // Reprise puis recherche directe dans le silence entre les deux lignes.
+    await act(async () => {
+      await env.controller.resume();
+    });
+    await waitForStatus('playing');
+    act(() => {
+      env.controller.seek(4);
+    });
+    expect(screen.queryByTestId('lyrics-current')).not.toBeInTheDocument();
+    const preview = screen.getByTestId('lyrics-next');
+    expect(preview).toHaveAttribute('data-preview', 'true');
+    expect(preview).toHaveTextContent('Fin');
+
+    // Après la dernière ligne : plus rien d'actif ni de suivant.
+    act(() => {
+      env.controller.seek(7.5);
+    });
+    expect(screen.queryByTestId('lyrics-current')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('lyrics-next')).not.toBeInTheDocument();
+    expect(screen.getByTestId('lyrics-empty')).toHaveTextContent('Fin des paroles');
+
+    // Retour en arrière : resynchronisation immédiate.
+    act(() => {
+      env.controller.seek(0.6);
+    });
+    expect(screen.getByTestId('lyrics-current')).toHaveTextContent('Oh là');
+  });
+
+  it('reste synchronisé après transposition et boucle A-B', async () => {
+    vi.useFakeTimers();
+    const { env } = renderSession({ lyrics: UI_WORD_LYRICS });
+    await settle();
+    await waitForStatus('ready');
+    await startAndPlayWithFakeTimers();
+
+    await act(async () => {
+      await env.controller.setTransposeSemitones(2);
+    });
+    act(() => {
+      env.controller.seek(2.2);
+    });
+    let words = within(screen.getByTestId('lyrics-current')).getAllByTestId('lyrics-word');
+    expect(words[1]).toHaveAttribute('data-active', 'true');
+
+    // Boucle A-B : poser A et B puis se déplacer dans la boucle resynchronise.
+    act(() => {
+      env.controller.seek(1.2);
+      env.controller.setLoopA();
+      env.controller.seek(3.2);
+      env.controller.setLoopB();
+    });
+    expect(env.transport.transposeCalls).toEqual([2]);
+    act(() => {
+      env.controller.seek(1.1);
+    });
+    words = within(screen.getByTestId('lyrics-current')).getAllByTestId('lyrics-word');
+    expect(words[0]).toHaveAttribute('data-active', 'true');
+    act(() => {
+      env.controller.clearAbLoop();
+    });
+  });
+
+  it('respecte le mouvement réduit : défilement sans animation et barre sans transition', async () => {
+    const scrollSpy = vi.fn();
+    const original = HTMLElement.prototype.scrollIntoView;
+    HTMLElement.prototype.scrollIntoView = scrollSpy;
+    try {
+      updatePreferences({ reducedMotion: true });
+      const { env } = renderSession({
+        lyrics: [
+          { start: 1, end: 2, text: 'Première' },
+          { start: 4, end: 5, text: 'Deuxième' },
+        ],
+      });
+      await waitForStatus('ready');
+      act(() => {
+        env.controller.seek(1.5);
+      });
+      expect(screen.getByTestId('lyrics-current')).toHaveTextContent('Première');
+      expect(scrollSpy).toHaveBeenCalledWith(
+        expect.objectContaining({ block: 'nearest', inline: 'nearest', behavior: 'auto' }),
+      );
+      expect(screen.getByTestId('session-screen')).toHaveAttribute('data-reduced-motion', 'true');
+      act(() => {
+        env.controller.seek(4.5);
+      });
+      expect(screen.getByTestId('lyrics-current')).toHaveTextContent('Deuxième');
+      expect(scrollSpy).toHaveBeenLastCalledWith(expect.objectContaining({ behavior: 'auto' }));
+    } finally {
+      HTMLElement.prototype.scrollIntoView = original;
+    }
+  });
+
+  it('affiche la ligne bornée puis l’aperçu de la suivante dans un silence', async () => {
+    const bounded = [
+      { start: 1, end: 2, text: 'Première' },
+      { start: 4, end: 5, text: 'Deuxième' },
+    ];
+    const { env } = renderSession({ lyrics: bounded });
+    await waitForStatus('ready');
+    act(() => {
+      env.controller.seek(1.5);
+    });
+    expect(screen.getByTestId('lyrics-current')).toHaveTextContent('Première');
+    expect(screen.getByTestId('lyrics-current')).toHaveAttribute('aria-current', 'true');
+    act(() => {
+      env.controller.seek(3);
+    });
+    expect(screen.queryByTestId('lyrics-current')).not.toBeInTheDocument();
+    expect(screen.getByTestId('lyrics-next')).toHaveTextContent('Deuxième');
+    expect(screen.getByTestId('lyrics-next')).toHaveAttribute('data-preview', 'true');
+    act(() => {
+      env.controller.seek(5.5);
+    });
+    expect(screen.queryByTestId('lyrics-current')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('lyrics-next')).not.toBeInTheDocument();
+  });
+});

@@ -558,3 +558,124 @@ describe('openSongStorage — suppression complète et orphelins (#42)', () => {
     expect(fileKeys).toEqual(['valide']);
   });
 });
+
+describe('openSongStorage — stems voix et instrumental (#81)', () => {
+  it('stocke et relit les deux streams avec leurs tailles et le statut de séparation', async () => {
+    const storage = await openTestStorage();
+    const draft = makeDraft({
+      vocal: new Blob(['RIFF-vocals'], { type: 'audio/wav' }),
+      vocalFileName: 'vocals.wav',
+      instrumental: new Blob(['RIFF-instrumental'], { type: 'audio/wav' }),
+      instrumentalFileName: 'instrumental.wav',
+      separation: {
+        status: 'separated',
+        engine: 'demucs',
+        instrumentalSource: 'sum-accompaniment',
+      },
+    });
+    const created = await storage.createSong(draft);
+    expect(created.vocal).toBeInstanceOf(Blob);
+    expect(created.instrumental).toBeInstanceOf(Blob);
+    expect(created.vocalFileName).toBe('vocals.wav');
+    expect(created.instrumentalFileName).toBe('instrumental.wav');
+    expect(created.separation).toEqual({
+      status: 'separated',
+      engine: 'demucs',
+      instrumentalSource: 'sum-accompaniment',
+    });
+    expect(await blobBytes(created.vocal!)).toEqual(await blobBytes(draft.vocal!));
+    expect(await blobBytes(created.instrumental!)).toEqual(await blobBytes(draft.instrumental!));
+
+    const loaded = await storage.getSong('chanson-1');
+    expect(await blobBytes(loaded.vocal!)).toEqual(await blobBytes(draft.vocal!));
+    expect(await blobBytes(loaded.instrumental!)).toEqual(await blobBytes(draft.instrumental!));
+
+    const summary = (await storage.listSongs())[0]!;
+    expect(summary).toMatchObject({
+      hasVocal: true,
+      vocalSize: draft.vocal!.size,
+      hasInstrumental: true,
+      instrumentalSize: draft.instrumental!.size,
+      separation: { status: 'separated' },
+    });
+  });
+
+  it('conserve le mix sans stems pour une chanson historique (v2) après migration v3', async () => {
+    const name = nextDatabaseName('stems-legacy-v2');
+    const legacyAudio = new Blob(['RIFF-legacy-mix'], { type: 'audio/wav' });
+    const legacyChart = { ...validChart, id: 'legacy-v2', title: 'Chanson v2' };
+    const legacyDb = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open(name, 2);
+      request.onupgradeneeded = () => {
+        request.result.createObjectStore(SONGS_STORE, { keyPath: 'id' });
+        request.result.createObjectStore(SONG_FILES_STORE, { keyPath: 'songId' });
+      };
+      request.onsuccess = () => {
+        const db = request.result;
+        const tx = db.transaction([SONGS_STORE, SONG_FILES_STORE], 'readwrite');
+        tx.objectStore(SONGS_STORE).put({
+          id: 'legacy-v2',
+          chart: legacyChart,
+          audioFileName: 'mix-v2.wav',
+          audioMimeType: 'audio/wav',
+          audioSize: legacyAudio.size,
+          lrcText: '[00:01.00]Bonjour\n',
+          createdAt: '2025-06-01T08:00:00.000Z',
+          updatedAt: '2025-06-01T08:00:00.000Z',
+        });
+        tx.objectStore(SONG_FILES_STORE).put({ songId: 'legacy-v2', audio: legacyAudio });
+        tx.oncomplete = () => resolve(db);
+        tx.onerror = () => reject(tx.error);
+      };
+      request.onerror = () => reject(request.error);
+    });
+    legacyDb.close();
+
+    const storage = await openTestStorage({ databaseName: name });
+    const migrated = await storage.getSong('legacy-v2');
+    expect(migrated.vocal).toBeUndefined();
+    expect(migrated.instrumental).toBeUndefined();
+    expect(migrated.separation).toBeUndefined();
+    expect(await blobBytes(migrated.audio)).toEqual(await blobBytes(legacyAudio));
+    const summary = (await storage.listSongs())[0]!;
+    expect(summary.hasVocal).toBeUndefined();
+    expect(summary.hasInstrumental).toBeUndefined();
+  });
+
+  it('met à jour ou retire les stems et compte les blobs orphelins avec leurs stems', async () => {
+    const storage = await openTestStorage();
+    const draft = makeDraft({
+      vocal: new Blob(['RIFF-v'], { type: 'audio/wav' }),
+      instrumental: new Blob(['RIFF-i'], { type: 'audio/wav' }),
+      separation: { status: 'separated' },
+    });
+    await storage.createSong(draft);
+    const updated = await storage.updateSong('chanson-1', {
+      vocal: null,
+      separation: { status: 'fallback', engine: 'mix' },
+    });
+    expect(updated.vocal).toBeUndefined();
+    expect(updated.instrumental).toBeInstanceOf(Blob);
+    expect(updated.separation).toEqual({ status: 'fallback', engine: 'mix' });
+    const summary = (await storage.listSongs())[0]!;
+    expect(summary.hasVocal).toBeUndefined();
+    expect(summary.hasInstrumental).toBe(true);
+
+    // Fichier orphelin contenant plusieurs streams : taille cumulée.
+    const raw = await openRawDatabase(storage.databaseName);
+    const tx = raw.transaction([SONG_FILES_STORE], 'readwrite');
+    tx.objectStore(SONG_FILES_STORE).put({
+      songId: 'orphelin',
+      audio: new Blob(['a']),
+      vocal: new Blob(['vv']),
+      instrumental: new Blob(['iii']),
+    });
+    await waitTransaction(tx);
+    raw.close();
+    const orphans = await storage.listOrphanFiles();
+    expect(orphans.find((orphan) => orphan.songId === 'orphelin')?.size).toBe(6);
+    await expect(storage.updateSong('chanson-1', { vocalFileName: '  ' })).rejects.toBeInstanceOf(
+      InvalidSongDataError,
+    );
+  });
+});

@@ -596,3 +596,204 @@ describe('ImportPage — alignement syllabique généré (#78, #79)', () => {
     await deleteKarascopeDatabase(databaseName);
   });
 });
+
+describe('ImportPage — séparation voix / instrumental (#81)', () => {
+  function pcmAt(frequency: number, sampleRate = 16000, seconds = 1): Float32Array {
+    const samples = new Float32Array(Math.round(sampleRate * seconds));
+    for (let index = 0; index < samples.length; index += 1) {
+      samples[index] = 0.5 * Math.sin((2 * Math.PI * frequency * index) / sampleRate);
+    }
+    return samples;
+  }
+
+  it('génère la partition depuis le PCM du stem voix seul et enregistre les deux streams', async () => {
+    const user = userEvent.setup();
+    const databaseName = `karascope-import-stems-${Date.now()}`;
+    const storageFactory = vi.fn(() => openSongStorage({ databaseName }));
+    const vocalSamples = pcmAt(440);
+    const mixSamples = pcmAt(110);
+    const decodeAudio = vi.fn(async (file: Blob) => {
+      const name = file instanceof File ? file.name : '';
+      if (name === 'vocals.wav') {
+        return { duration: 1, samples: vocalSamples, sampleRate: 16000 };
+      }
+      return { duration: 1, samples: mixSamples, sampleRate: 16000 };
+    });
+    const generateChart = vi.fn<ChartGenerator>(async (input) => generatedChart(input, 1));
+    renderImport({ decodeAudio, storageFactory, generateChart });
+
+    await user.upload(
+      screen.getByLabelText(/Fichier audio/),
+      makeAudio('instrumental.wav', 'audio/wav'),
+    );
+    await screen.findByTestId('import-audio-ok');
+    await user.click(screen.getByTestId('import-next-audio'));
+
+    // Avant tout stem voix : le statut annonce un repli explicite (pas de fausse IA).
+    expect(screen.getByTestId('import-separation-status')).toHaveAttribute(
+      'data-separation-status',
+      'fallback',
+    );
+    expect(screen.getByTestId('import-separation-status')).toHaveTextContent(/Repli explicite/);
+    expect(screen.getByTestId('import-separation-status')).not.toHaveTextContent(/\bIA\b/);
+
+    await user.upload(
+      screen.getByLabelText(/Stem voix isolé/),
+      makeAudio('vocals.wav', 'audio/wav'),
+    );
+    expect(await screen.findByTestId('import-vocal-ok')).toHaveTextContent(/vocals\.wav/);
+    expect(screen.getByTestId('import-separation-status')).toHaveAttribute(
+      'data-separation-status',
+      'separated',
+    );
+    expect(screen.getByTestId('import-separation-status')).toHaveTextContent(/Séparation réelle/);
+
+    await user.type(screen.getByLabelText(/Titre de la chanson/), 'Chanson séparée');
+    await user.upload(
+      screen.getByLabelText(/Sous-titres LRC ou SRT/),
+      makeText('paroles.lrc', '[00:00.00]Bonjour\n'),
+    );
+    await screen.findByTestId('import-lrc-ok');
+    await user.click(screen.getByTestId('import-next-files'));
+    expect(await screen.findByTestId('import-step-summary')).toBeInTheDocument();
+
+    const [generatorInput] = generateChart.mock.calls[0] as unknown as [
+      Parameters<ChartGenerator>[0],
+    ];
+    // Le PCM fourni au générateur est exactement celui du stem voix (440 Hz), pas du mix (110 Hz).
+    expect(Array.from(generatorInput.audio.samples.slice(0, 16))).toEqual(
+      Array.from(vocalSamples.slice(0, 16)),
+    );
+    expect(screen.getByTestId('summary-separation')).toHaveAttribute(
+      'data-separation-status',
+      'separated',
+    );
+    expect(screen.getByTestId('summary-chart-source')).toHaveTextContent(/vocals\.wav/);
+
+    await user.click(screen.getByTestId('import-save'));
+    await waitFor(() =>
+      expect(screen.getByTestId('location')).toHaveTextContent(/^\/session\?song=/),
+    );
+
+    const check = await openSongStorage({ databaseName });
+    const songs = await check.listSongs();
+    const stored = await check.getSong(songs[0]!.id);
+    expect(stored.audioFileName).toBe('instrumental.wav');
+    expect(stored.vocal).toBeInstanceOf(Blob);
+    expect(stored.vocalFileName).toBe('vocals.wav');
+    expect(stored.separation).toEqual({
+      status: 'separated',
+      engine: 'imported',
+      instrumentalSource: 'source',
+    });
+    const summary = songs[0]!;
+    expect(summary.hasVocal).toBe(true);
+    expect(summary.vocalSize).toBe(stored.vocal!.size);
+    check.close();
+
+    // En session, l'audio de lecture reste l'instrumental et la voix n'est pas jouée.
+    const loaded = await loadSessionSong({
+      songId: songs[0]!.id,
+      storageFactory: () => openSongStorage({ databaseName }),
+    });
+    expect(loaded.audio).toBeInstanceOf(Blob);
+    expect(loaded.vocal).toBeInstanceOf(Blob);
+    expect(loaded.audio).not.toBe(loaded.vocal);
+    expect(loaded.separation?.status).toBe('separated');
+    await deleteKarascopeDatabase(databaseName);
+  });
+
+  it('enregistre un stem instrumental distinct pour la lecture quand fourni séparément', async () => {
+    const user = userEvent.setup();
+    const databaseName = `karascope-import-stems-sep-${Date.now()}`;
+    const storageFactory = vi.fn(() => openSongStorage({ databaseName }));
+    const decodeAudio = vi.fn(async () => ({ duration: 12.5 }));
+    const generateChart = stubGenerator();
+    renderImport({ decodeAudio, storageFactory, generateChart });
+
+    await goToFilesStep(user);
+    await user.upload(
+      screen.getByLabelText(/Stem voix isolé/),
+      makeAudio('vocals.wav', 'audio/wav'),
+    );
+    await screen.findByTestId('import-vocal-ok');
+    await user.upload(
+      screen.getByLabelText(/Stem instrumental distinct/),
+      makeAudio('instrumental.wav', 'audio/wav'),
+    );
+    await screen.findByTestId('import-instrumental-ok');
+    await user.type(screen.getByLabelText(/Titre de la chanson/), 'Stems séparés');
+    await user.upload(
+      screen.getByLabelText(/Sous-titres LRC ou SRT/),
+      makeText('paroles.lrc', '[00:00.50]Bonjour le monde\n'),
+    );
+    await screen.findByTestId('import-lrc-ok');
+    await user.click(screen.getByTestId('import-next-files'));
+    await screen.findByTestId('import-step-summary');
+    expect(screen.getByTestId('summary-audio')).toHaveTextContent(/instrumental\.wav/);
+    await user.click(screen.getByTestId('import-save'));
+    await waitFor(() =>
+      expect(screen.getByTestId('location')).toHaveTextContent(/^\/session\?song=/),
+    );
+    const check = await openSongStorage({ databaseName });
+    const songs = await check.listSongs();
+    expect(songs[0]).toMatchObject({ hasVocal: true, hasInstrumental: true });
+    expect(songs[0]!.separation).toEqual({
+      status: 'separated',
+      engine: 'imported',
+      instrumentalSource: 'imported',
+    });
+    check.close();
+    await deleteKarascopeDatabase(databaseName);
+  });
+
+  it('sans stem voix, affiche le repli explicite et génère depuis le mix', async () => {
+    const user = userEvent.setup();
+    const mixSamples = pcmAt(220);
+    const createSong = vi.fn(async () => ({}) as never);
+    const storageFactory = vi.fn(async () => ({ createSong, close: vi.fn() }));
+    const generateChart = vi.fn<ChartGenerator>(async (input, options) => {
+      options?.onProgress?.({ phase: 'validate', ratio: 1, message: 'ok' });
+      return generatedChart(input, 1);
+    });
+    renderImport({
+      decodeAudio: async () => ({ duration: 1, samples: mixSamples, sampleRate: 16000 }),
+      storageFactory,
+      generateChart,
+    });
+    await goToFilesStep(user);
+    expect(screen.getByTestId('import-separation-status')).toHaveAttribute(
+      'data-separation-status',
+      'fallback',
+    );
+    expect(screen.getByTestId('import-separation-status')).toHaveTextContent(
+      /pas de séparation neuronale/i,
+    );
+    await user.type(screen.getByLabelText(/Titre de la chanson/), 'Repli mix');
+    await user.upload(
+      screen.getByLabelText(/Sous-titres LRC ou SRT/),
+      makeText('paroles.lrc', '[00:00.00]Bonjour\n'),
+    );
+    await screen.findByTestId('import-lrc-ok');
+    await user.click(screen.getByTestId('import-next-files'));
+    await screen.findByTestId('import-step-summary');
+    const [generatorInput] = generateChart.mock.calls[0] as unknown as [
+      Parameters<ChartGenerator>[0],
+    ];
+    expect(Array.from(generatorInput.audio.samples.slice(0, 16))).toEqual(
+      Array.from(mixSamples.slice(0, 16)),
+    );
+    expect(screen.getByTestId('summary-separation')).toHaveAttribute(
+      'data-separation-status',
+      'fallback',
+    );
+    await user.click(screen.getByTestId('import-save'));
+    await waitFor(() => expect(createSong).toHaveBeenCalled());
+    const [draft] = createSong.mock.calls[0] as unknown as [
+      { vocal?: Blob; instrumental?: Blob; separation?: { status: string } },
+    ];
+    expect(draft.vocal).toBeUndefined();
+    expect(draft.instrumental).toBeUndefined();
+    expect(draft.separation).toMatchObject({ status: 'fallback' });
+  });
+});
